@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ev_background">#FF0A0F1C</color>
+    <color name="ev_icon_background">#FF101A30</color>
+    <color name="ev_sun">#FFFFB300</color>
+    <color name="ev_bolt">#FFFFFFFF</color>
+</resources>
