@@ -21,8 +21,11 @@ data class SiteConfig(
     val sourceUrl: String,
     /** Scheme + host of the telemetry API after following redirects at setup, e.g. `https://solar.example.com`. */
     val apiOrigin: String,
+    /** Time zone the logger's day boundaries use. GeoCon buckets days in IST. */
+    val zoneId: String = "Asia/Kolkata",
     val addedAt: Long = 0L,
 ) {
+    val zone: java.time.ZoneId get() = runCatching { java.time.ZoneId.of(zoneId) }.getOrDefault(java.time.ZoneId.systemDefault())
     val hasLocation: Boolean get() = lat != null && lon != null
     val capacityKw: Double? get() = dcKw ?: acKw
 }
