@@ -15,10 +15,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -28,7 +30,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.lifecycle.viewmodel.compose.viewModel
 import app.enervue.data.AppState
+import app.enervue.ui.overview.OverviewScreen
+import app.enervue.ui.overview.OverviewViewModel
+import kotlinx.coroutines.launch
 import kotlin.reflect.KClass
 import kotlinx.serialization.Serializable
 
@@ -51,6 +57,8 @@ fun MainScaffold(appState: AppState, onAddSite: () -> Unit, onAllSitesRemoved: (
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val site = appState.activeSite ?: return
+    val c = appContainer()
+    val scope = rememberCoroutineScope()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -69,6 +77,7 @@ fun MainScaffold(appState: AppState, onAddSite: () -> Unit, onAllSitesRemoved: (
                         },
                         icon = { Icon(tab.icon, contentDescription = null) },
                         label = { Text(tab.label) },
+                        colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer),
                     )
                 }
             }
@@ -81,7 +90,10 @@ fun MainScaffold(appState: AppState, onAddSite: () -> Unit, onAllSitesRemoved: (
             enterTransition = { fadeIn(tween(220, delayMillis = 60)) },
             exitTransition = { fadeOut(tween(120)) },
         ) {
-            composable<OverviewTab> { Placeholder("Overview · ${site.name}") }
+            composable<OverviewTab> {
+                val vm = viewModel(key = "overview-${site.sno}") { OverviewViewModel(c, site, appState.prefs) }
+                OverviewScreen(vm, appState.sites) { sno -> scope.launch { c.siteStore.setActive(sno) } }
+            }
             composable<AnalyticsTab> { Placeholder("Analytics") }
             composable<EventsTab> { Placeholder("Events") }
             composable<SettingsTab> { Placeholder("Settings") }
