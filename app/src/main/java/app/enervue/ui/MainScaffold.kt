@@ -3,8 +3,6 @@ package app.enervue.ui
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
@@ -21,7 +19,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -37,6 +34,7 @@ import app.enervue.ui.history.AnalyticsScreen
 import app.enervue.ui.history.HistoryViewModel
 import app.enervue.ui.overview.OverviewScreen
 import app.enervue.ui.overview.OverviewViewModel
+import app.enervue.ui.settings.SettingsScreen
 import kotlinx.coroutines.launch
 import kotlin.reflect.KClass
 import kotlinx.serialization.Serializable
@@ -101,12 +99,7 @@ fun MainScaffold(appState: AppState, onAddSite: () -> Unit, onAllSitesRemoved: (
             }
             composable<AnalyticsTab> { AnalyticsScreen(historyVm) }
             composable<EventsTab> { EventsScreen(historyVm) }
-            composable<SettingsTab> { Placeholder("Settings") }
+            composable<SettingsTab> { SettingsScreen(appState, onAddSite, onAllSitesRemoved) }
         }
     }
-}
-
-@Composable
-private fun Placeholder(text: String) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(text) }
 }
