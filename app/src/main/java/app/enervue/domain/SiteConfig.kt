@@ -33,6 +33,7 @@ data class SiteConfig(
 @Serializable
 data class UserPrefs(
     val tariffPerKwh: Double = 6.0,
+    val currency: String = "₹",
     val co2KgPerKwh: Double = 0.716,
     val performanceRatio: Double = 0.8,
     val alertsEnabled: Boolean = true,

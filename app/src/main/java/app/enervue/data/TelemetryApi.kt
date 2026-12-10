@@ -134,5 +134,5 @@ private suspend fun Call.await(): Response = suspendCancellableCoroutine { cont 
             if (!cont.isCancelled) cont.resumeWithException(ApiException(e.message ?: "Network error", e))
         }
     })
-    cont.invokeOnCancellation { runCatching { cancel() } }
+    cont.invokeOnCancellation { cancel() }
 }
