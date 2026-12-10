@@ -32,6 +32,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.enervue.data.AppState
+import app.enervue.ui.history.AnalyticsScreen
+import app.enervue.ui.history.HistoryViewModel
 import app.enervue.ui.overview.OverviewScreen
 import app.enervue.ui.overview.OverviewViewModel
 import kotlinx.coroutines.launch
@@ -59,6 +61,8 @@ fun MainScaffold(appState: AppState, onAddSite: () -> Unit, onAllSitesRemoved: (
     val site = appState.activeSite ?: return
     val c = appContainer()
     val scope = rememberCoroutineScope()
+    // Scoped to the main destination so Analytics and Events share one range and one download.
+    val historyVm = viewModel(key = "history-${site.sno}") { HistoryViewModel(c, site, appState.prefs) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -94,7 +98,7 @@ fun MainScaffold(appState: AppState, onAddSite: () -> Unit, onAllSitesRemoved: (
                 val vm = viewModel(key = "overview-${site.sno}") { OverviewViewModel(c, site, appState.prefs) }
                 OverviewScreen(vm, appState.sites) { sno -> scope.launch { c.siteStore.setActive(sno) } }
             }
-            composable<AnalyticsTab> { Placeholder("Analytics") }
+            composable<AnalyticsTab> { AnalyticsScreen(historyVm) }
             composable<EventsTab> { Placeholder("Events") }
             composable<SettingsTab> { Placeholder("Settings") }
         }

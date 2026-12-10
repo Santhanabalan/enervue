@@ -73,10 +73,22 @@ class TelemetryRepository(
     }
 
     /** Samples for an inclusive date range, fetched with bounded parallelism and returned in time order. */
-    suspend fun range(site: SiteConfig, from: LocalDate, to: LocalDate, forceRefresh: Boolean = false): List<Sample> = coroutineScope {
+    suspend fun range(
+        site: SiteConfig,
+        from: LocalDate,
+        to: LocalDate,
+        forceRefresh: Boolean = false,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null,
+    ): List<Sample> = coroutineScope {
         val gate = Semaphore(PARALLELISM)
-        generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.toList()
-            .map { d -> async { gate.withPermit { day(site, d, forceRefresh = forceRefresh && isRecent(site, d)) } } }
+        val days = generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.toList()
+        val done = java.util.concurrent.atomic.AtomicInteger(0)
+        days.map { d ->
+            async {
+                gate.withPermit { day(site, d, forceRefresh = forceRefresh && isRecent(site, d)) }
+                    .also { onProgress?.invoke(done.incrementAndGet(), days.size) }
+            }
+        }
             .awaitAll()
             .flatten()
     }

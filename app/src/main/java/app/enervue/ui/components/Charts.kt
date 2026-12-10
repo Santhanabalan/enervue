@@ -65,8 +65,16 @@ class LineSeries(
 @Immutable
 data class BarDatum(val label: String, val value: Float?, val color: Color, val detail: String = "")
 
-/** Axis maximum whose quarter is a 1/2/2.5/5 × 10ⁿ step, so all four gridlines get round labels. */
-fun niceAxisMax(dataMax: Float): Float = niceCeil(dataMax * 1.08f / 4f) * 4f
+/** A y/x axis with a round step and 3–5 gridlines. */
+@Immutable
+data class Axis(val min: Float, val max: Float, val steps: Int)
+
+fun niceAxis(dataMax: Float, min: Float = 0f, fixedMax: Float? = null): Axis {
+    val span = ((fixedMax ?: (dataMax * 1.05f)) - min).coerceAtLeast(1e-3f)
+    val step = niceCeil(span / 5f)
+    val steps = ceil(span / step - 1e-4f).toInt().coerceAtLeast(1)
+    return Axis(min, min + steps * step, steps)
+}
 
 /** Rounds up to a 1/2/2.5/5 × 10ⁿ boundary. */
 fun niceCeil(v: Float): Float {
@@ -131,7 +139,8 @@ fun LineChart(
     val dataMax = remember(series) {
         series.maxOfOrNull { s -> s.ys.filter { !it.isNaN() }.maxOrNull() ?: 0f } ?: 0f
     }
-    val top = yMax ?: niceAxisMax(dataMax)
+    val axis = niceAxis(dataMax, yMin, yMax)
+    val top = axis.max
 
     Box(
         modifier
@@ -188,7 +197,7 @@ fun LineChart(
                 }
                 val xLabels = xTicks.map { it to measurer.measure(xLabel(it), axisText.copy(color = textColor)) }
                 onDrawBehind {
-                    gridAndYAxis(area, yMin, top, 4, measurer, grid, textColor, yLabel)
+                    gridAndYAxis(area, yMin, top, axis.steps, measurer, grid, textColor, yLabel)
                     xLabels.forEach { (x, layout) ->
                         drawText(layout, topLeft = Offset(px(x) - layout.size.width / 2f, area.bottom + 4.dp.toPx()))
                     }
@@ -283,7 +292,8 @@ fun BarChart(
     val dataMax = remember(bars, overlay) {
         max(bars.maxOfOrNull { it.value ?: 0f } ?: 0f, overlay?.maxOfOrNull { it ?: 0f } ?: 0f)
     }
-    val top = niceAxisMax(dataMax)
+    val axis = niceAxis(dataMax)
+    val top = axis.max
 
     Box(
         modifier
@@ -329,7 +339,7 @@ fun BarChart(
                     }
                 }
                 onDrawBehind {
-                    gridAndYAxis(area, 0f, top, 4, measurer, grid, textColor, yLabel)
+                    gridAndYAxis(area, 0f, top, axis.steps, measurer, grid, textColor, yLabel)
                     labels.forEach { (i, l) ->
                         drawText(l, topLeft = Offset(area.left + slot * (i + 0.5f) - l.size.width / 2f, area.bottom + 4.dp.toPx()))
                     }
@@ -383,15 +393,17 @@ fun ScatterChart(
         reveal.snapTo(0f)
         reveal.animateTo(1f, tween(600))
     }
-    val xMax = remember(points) { niceAxisMax(points.maxOfOrNull { it.first } ?: 1f) }
-    val top = yMax ?: remember(points) { niceAxisMax(points.maxOfOrNull { it.second } ?: 1f) }
+    val xAxis = remember(points) { niceAxis(points.maxOfOrNull { it.first } ?: 1f) }
+    val yAxis = remember(points, yMin, yMax) { niceAxis(points.maxOfOrNull { it.second } ?: 1f, yMin, yMax) }
+    val xMax = xAxis.max
+    val top = yAxis.max
     Canvas(modifier.fillMaxWidth().height(height)) {
         val area = ChartArea(40.dp.toPx(), 8.dp.toPx(), size.width - 8.dp.toPx(), size.height - 20.dp.toPx())
-        gridAndYAxis(area, yMin, top, 4, measurer, grid, textColor, yLabel)
-        for (i in 0..4) {
-            val v = xMax * i / 4
+        gridAndYAxis(area, yMin, top, yAxis.steps, measurer, grid, textColor, yLabel)
+        for (i in 0..xAxis.steps) {
+            val v = xMax * i / xAxis.steps
             val l = measurer.measure(xLabel(v), axisText.copy(color = textColor))
-            drawText(l, topLeft = Offset(area.left + area.width * i / 4 - l.size.width / 2f, area.bottom + 4.dp.toPx()))
+            drawText(l, topLeft = Offset(area.left + area.width * i / xAxis.steps - l.size.width / 2f, area.bottom + 4.dp.toPx()))
         }
         val r = 2.6.dp.toPx() * reveal.value
         val c = color.copy(alpha = 0.55f)
