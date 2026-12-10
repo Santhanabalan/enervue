@@ -11,6 +11,8 @@ import app.enervue.domain.GenSummary
 import app.enervue.domain.LiveReading
 import app.enervue.domain.Sample
 import app.enervue.domain.SiteConfig
+import app.enervue.domain.SiteHealth
+import app.enervue.domain.SiteStatus
 import app.enervue.domain.SolarModel
 import app.enervue.domain.SolarSite
 import app.enervue.domain.UserPrefs
@@ -27,8 +29,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-enum class SiteStatus { Loading, Generating, Online, Sleeping, Offline, GridOutage, Fault }
 
 @Immutable
 data class OverviewUi(
@@ -104,7 +104,7 @@ class OverviewViewModel(private val c: AppContainer, site: SiteConfig, prefs: Us
                 val closesJob = async { ensureCloses(site) }
                 val l = live.await()
                 val g = gen.await()
-                _ui.update { it.copy(live = l, gen = g, status = statusOf(l, it.solar), error = null, updatedAt = System.currentTimeMillis()) }
+                _ui.update { it.copy(live = l, gen = g, status = SiteHealth.statusOf(l, it.solar), error = null, updatedAt = System.currentTimeMillis()) }
                 day.await()
                 closesJob.await()
             }
@@ -151,21 +151,5 @@ class OverviewViewModel(private val c: AppContainer, site: SiteConfig, prefs: Us
 
     companion object {
         private const val REFRESH_MS = 60_000L
-        private const val STALE_MS = 45 * 60_000L
-
-        fun statusOf(live: LiveReading, solar: SolarSite, now: Long = System.currentTimeMillis()): SiteStatus {
-            val s = live.sample
-            val daylight = solar.lat == null || SolarModel.isDaylight(now, solar, 5.0)
-            val stale = now - live.lastSeenAt > STALE_MS
-            return when {
-                stale && daylight -> SiteStatus.Offline
-                stale -> SiteStatus.Sleeping
-                s.gv != null && s.gv < 50 && daylight -> SiteStatus.GridOutage
-                s.faults.any { it != "pvuv" } && daylight -> SiteStatus.Fault
-                (s.acPower ?: 0.0) > 20 -> SiteStatus.Generating
-                !daylight -> SiteStatus.Sleeping
-                else -> SiteStatus.Online
-            }
-        }
     }
 }

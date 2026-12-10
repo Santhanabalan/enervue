@@ -38,4 +38,6 @@ data class UserPrefs(
     val performanceRatio: Double = 0.8,
     val alertsEnabled: Boolean = true,
     val dailySummaryEnabled: Boolean = true,
+    /** Whether EnerVue has already asked for the notification permission, so it never nags. */
+    val notificationsPrompted: Boolean = false,
 )

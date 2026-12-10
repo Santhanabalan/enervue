@@ -1,6 +1,11 @@
 package app.enervue.ui.settings
 
+import android.Manifest
 import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,6 +39,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -58,9 +64,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.enervue.BuildConfig
 import app.enervue.data.AppState
 import app.enervue.domain.SiteConfig
+import app.enervue.monitor.MonitorWorker
+import app.enervue.monitor.Notifier
 import app.enervue.ui.appContainer
 import app.enervue.ui.components.Fmt
 import app.enervue.ui.components.SectionCard
@@ -69,7 +80,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SettingsScreen(appState: AppState, onAddSite: () -> Unit, onAllSitesRemoved: () -> Unit, extra: @Composable () -> Unit = {}) {
+fun SettingsScreen(appState: AppState, onAddSite: () -> Unit, onAllSitesRemoved: () -> Unit) {
     val c = appContainer()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -135,7 +146,7 @@ fun SettingsScreen(appState: AppState, onAddSite: () -> Unit, onAllSitesRemoved:
             }
         }
 
-        item(key = "extra") { extra() }
+        item(key = "notifications") { NotificationSettings(appState) }
 
         item(key = "storage") {
             SectionCard(title = "Storage") {
@@ -314,4 +325,70 @@ private fun DecimalField(value: String, onChange: (String) -> Unit, label: Strin
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
     )
+}
+
+@Composable
+private fun NotificationSettings(appState: AppState) {
+    val c = appContainer()
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var granted by remember { mutableStateOf(Notifier.canNotify(context)) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        granted = it
+        if (it) MonitorWorker.checkNow(context)
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { granted = Notifier.canNotify(context) }
+    }
+    val p = appState.prefs
+    fun ensurePermission() {
+        if (!granted && Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    SectionCard(title = "Notifications") {
+        SwitchRow("Outage & fault alerts", "Grid outages, inverter faults and loggers that go silent in daylight", p.alertsEnabled) { on ->
+            if (on) ensurePermission()
+            scope.launch {
+                c.siteStore.updatePrefs { it.copy(alertsEnabled = on) }
+                if (on && granted) MonitorWorker.checkNow(context)
+            }
+        }
+        SwitchRow("Daily summary", "Today's generation and savings after sunset", p.dailySummaryEnabled) { on ->
+            if (on) ensurePermission()
+            scope.launch {
+                c.siteStore.updatePrefs { it.copy(dailySummaryEnabled = on) }
+                if (on && granted) MonitorWorker.checkNow(context)
+            }
+        }
+        Text(
+            "EnerVue checks your sites about every 15 minutes in the background.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        if (!granted && (p.alertsEnabled || p.dailySummaryEnabled)) {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Notifications are blocked for EnerVue.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                }) { Text("Allow") }
+            }
+        } else if (granted) {
+            TextButton(
+                onClick = { appState.activeSite?.let { site -> Notifier.test(context, site) } },
+                modifier = Modifier.padding(top = 4.dp),
+            ) { Text("Send a test notification") }
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
 }

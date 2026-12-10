@@ -68,6 +68,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.enervue.domain.Analytics
 import app.enervue.domain.Faults
 import app.enervue.domain.SiteConfig
+import app.enervue.domain.SiteStatus
 import app.enervue.domain.SolarModel
 import app.enervue.ui.components.Fmt
 import app.enervue.ui.components.LineChart

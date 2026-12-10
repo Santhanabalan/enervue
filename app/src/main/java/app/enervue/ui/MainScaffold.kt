@@ -1,5 +1,13 @@
 package app.enervue.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import app.enervue.monitor.MonitorWorker
+import app.enervue.monitor.Notifier
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -62,6 +70,17 @@ fun MainScaffold(appState: AppState, onAddSite: () -> Unit, onAllSitesRemoved: (
     val scope = rememberCoroutineScope()
     // Scoped to the main destination so Analytics and Events share one range and one download.
     val historyVm = viewModel(key = "history-${site.sno}") { HistoryViewModel(c, site, appState.prefs) }
+    val context = LocalContext.current
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) MonitorWorker.checkNow(context)
+    }
+    LaunchedEffect(appState.prefs.notificationsPrompted) {
+        val p = appState.prefs
+        if (Build.VERSION.SDK_INT >= 33 && !p.notificationsPrompted && (p.alertsEnabled || p.dailySummaryEnabled) && !Notifier.canNotify(context)) {
+            c.siteStore.updatePrefs { it.copy(notificationsPrompted = true) }
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
