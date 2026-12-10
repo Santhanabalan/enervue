@@ -2,7 +2,6 @@
 <data-extraction-rules>
     <cloud-backup>
         <include domain="file" path="datastore/" />
-        <exclude domain="file" path="telemetry/" />
     </cloud-backup>
     <device-transfer>
         <include domain="file" path="datastore/" />

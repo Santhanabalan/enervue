@@ -42,11 +42,12 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -129,19 +130,17 @@ fun SettingsScreen(appState: AppState, onAddSite: () -> Unit, onAllSitesRemoved:
 
         item(key = "model") {
             SectionCard(title = "Expected-yield model") {
-                var pr by remember(prefs.performanceRatio) { mutableFloatStateOf(prefs.performanceRatio.toFloat()) }
-                Text("Performance ratio ${Fmt.num(pr.toDouble(), 2)}", style = MaterialTheme.typography.bodyLarge)
+                val pr = rememberSliderState(value = prefs.performanceRatio.toFloat(), steps = 9, trackRange = 0.5f..1f)
+                Text("Performance ratio ${Fmt.num(pr.value.toDouble(), 2)}", style = MaterialTheme.typography.bodyLarge)
                 Text(
                     "Share of clear-sky irradiance the array turns into AC power after temperature, wiring, soiling and inverter losses. 0.75–0.85 is typical.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Slider(
-                    value = pr,
-                    onValueChange = { pr = it },
-                    onValueChangeFinished = { scope.launch { c.siteStore.updatePrefs { p -> p.copy(performanceRatio = pr.toDouble()) } } },
-                    valueRange = 0.5f..1f,
-                    steps = 9,
+                    state = pr,
+                    onValueChange = { pr.value = it },
+                    onValueChangeFinished = { scope.launch { c.siteStore.updatePrefs { p -> p.copy(performanceRatio = pr.value.toDouble()) } } },
                 )
             }
         }
@@ -279,7 +278,7 @@ private fun PrefDialog(field: PrefField, appState: AppState, onDismiss: () -> Un
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditSiteSheet(site: SiteConfig, onDismiss: () -> Unit, onSave: (SiteConfig) -> Unit) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     var name by remember { mutableStateOf(site.name) }
     var dc by remember { mutableStateOf(site.dcKw?.toString().orEmpty()) }
     var ac by remember { mutableStateOf(site.acKw?.toString().orEmpty()) }
