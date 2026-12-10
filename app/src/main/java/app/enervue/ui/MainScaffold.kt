@@ -32,6 +32,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.enervue.data.AppState
+import app.enervue.ui.events.EventsScreen
 import app.enervue.ui.history.AnalyticsScreen
 import app.enervue.ui.history.HistoryViewModel
 import app.enervue.ui.overview.OverviewScreen
@@ -99,7 +100,7 @@ fun MainScaffold(appState: AppState, onAddSite: () -> Unit, onAllSitesRemoved: (
                 OverviewScreen(vm, appState.sites) { sno -> scope.launch { c.siteStore.setActive(sno) } }
             }
             composable<AnalyticsTab> { AnalyticsScreen(historyVm) }
-            composable<EventsTab> { Placeholder("Events") }
+            composable<EventsTab> { EventsScreen(historyVm) }
             composable<SettingsTab> { Placeholder("Settings") }
         }
     }
