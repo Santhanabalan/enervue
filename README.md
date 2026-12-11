@@ -57,6 +57,23 @@ LINK='https://…/public/dashWebkitEx?sno=…'
   -Pandroid.testInstrumentationRunnerArguments.geoconLink=$(printf '%s' "$LINK" | base64)
 ```
 
+## Releases
+
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), and the version is
+derived from them by [`.github/workflows/release.yml`](.github/workflows/release.yml):
+
+- **Every push to `main`** checks the head commit. If it is `fix`/`perf`/`revert` the patch version is bumped, `feat`
+  bumps the minor version, and a `!` or a `BREAKING CHANGE:` footer bumps the major version. The workflow then tags the
+  commit and builds it. The first release is `v0.0.1`. Any other type (`docs`, `chore`, `ci`, …) skips the release.
+- **Pushing a `vX.Y.Z` tag** yourself builds that exact version. Use it for manual releases.
+
+Either way, CI runs the unit tests, builds the APK and AAB with `versionName` set from the tag and
+`versionCode = major·1000000 + minor·1000 + patch`, and publishes a GitHub release with notes grouped by commit type.
+
+Signing secrets: set `ENERVUE_KEYSTORE_BASE64` (`base64 -i release.jks`), `ENERVUE_KEYSTORE_PASSWORD`,
+`ENERVUE_KEY_ALIAS` and `ENERVUE_KEY_PASSWORD`. Without them the build falls back to a throwaway debug key and
+logs a warning.
+
 ## Architecture
 
 ```
