@@ -247,7 +247,7 @@ class HistoryViewModel(private val c: AppContainer, site: SiteConfig, prefs: Use
             hourly = Analytics.hourlyProfile(samples, zone),
             efficiency = Analytics.efficiencyPoints(samples).thin(2500),
             thermal = samples.mapNotNull { s -> s.temp?.let { t -> s.acPower?.let { it.toFloat() to t.toFloat() } } }.thin(2500),
-            grid = Analytics.gridQuality(samples),
+            grid = Analytics.gridQuality(samples, site.voltageBand),
             gridSeries = timeSeries(samples, origin) { s -> s.gv?.takeIf { it > 50 } },
             pvVoltage = timeSeries(samples, origin) { it.pvv },
             incidents = incidents,

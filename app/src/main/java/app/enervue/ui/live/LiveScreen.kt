@@ -78,7 +78,9 @@ fun LiveScreen(vm: OverviewViewModel) {
             val ratedW = ui.site.acKw?.times(1000)
             val pv = s.pvPower
             val ac = s.acPower
-            val gvBad = s.gv != null && s.gv !in Analytics.GRID_V_LOW..Analytics.GRID_V_HIGH
+            val band = ui.site.voltageBand
+            val gvBad = s.gv != null && s.gv !in band
+            val hot = (s.temp ?: 0.0) >= ui.site.tempLimitC
             val hzBad = s.gHz != null && s.gHz > 40 && s.gHz !in Analytics.GRID_HZ_LOW..Analytics.GRID_HZ_HIGH
             val faults = s.faults.map { Faults.labels.getValue(it) }
 
@@ -115,8 +117,8 @@ fun LiveScreen(vm: OverviewViewModel) {
                     ),
                     note = when {
                         s.gv != null && s.gv < 50 -> "Grid voltage is 0 V: the utility supply is down."
-                        s.gv != null && s.gv > Analytics.GRID_V_HIGH -> "Above TNEB's ${Fmt.num(Analytics.GRID_V_HIGH)} V limit (240 V +6%)."
-                        gvBad -> "Below TNEB's ${Fmt.num(Analytics.GRID_V_LOW, 0)} V limit (240 V −10%)."
+                        s.gv != null && s.gv > band.high -> "Above the ${band.name} limit of ${Fmt.num(band.high)} V (${band.basis})."
+                        gvBad -> "Below the ${band.name} limit of ${Fmt.num(band.low)} V (${band.basis})."
                         else -> null
                     },
                 )
@@ -125,12 +127,13 @@ fun LiveScreen(vm: OverviewViewModel) {
                 Group(
                     "Inverter",
                     listOf(
-                        Reading("Temperature", "${Fmt.num(s.temp)} °C", if ((s.temp ?: 0.0) >= 70) warn else null),
+                        Reading("Temperature", "${Fmt.num(s.temp)} °C", if (hot) warn else null),
                         Reading("System", if (s.systemOn) "On" else "Off", if (!s.systemOn) warn else null),
                         Reading("Inverter relay", if (s.inverterRelay) "Closed" else "Open"),
                         Reading("Grid relay", if (s.gridRelay) "Closed" else "Open"),
                         Reading("Faults", faults.ifEmpty { listOf("None") }.joinToString(", "), if (faults.isNotEmpty()) warn else e.good),
                     ),
+                    note = if (hot) "Above the ${Fmt.num(ui.site.tempLimitC, 0)} °C limit set for this site." else null,
                 )
             }
             item(key = "energy") {

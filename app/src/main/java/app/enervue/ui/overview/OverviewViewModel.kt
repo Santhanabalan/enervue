@@ -98,7 +98,7 @@ class OverviewViewModel(private val c: AppContainer, site: SiteConfig, prefs: Us
                 val closesJob = async { ensureCloses(site) }
                 val l = live.await()
                 val g = gen.await()
-                _ui.update { it.copy(live = l, gen = g, status = SiteHealth.statusOf(l, it.solar), error = null, updatedAt = System.currentTimeMillis()) }
+                _ui.update { it.copy(live = l, gen = g, status = SiteHealth.statusOf(l, it.solar, staleMs = it.prefs.silentAlertMinutes * 60_000L), error = null, updatedAt = System.currentTimeMillis()) }
                 day.await()
                 closesJob.await()
             }

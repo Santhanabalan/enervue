@@ -26,6 +26,22 @@ class SiteHealthTest {
     }
 
     @Test
+    fun `silence threshold is configurable`() {
+        val reading = live(noonUtc - 40 * 60_000L)
+        assertEquals(SiteStatus.Generating, SiteHealth.statusOf(reading, site, noonUtc))
+        assertEquals(SiteStatus.Offline, SiteHealth.statusOf(reading, site, noonUtc, staleMs = 30 * 60_000L))
+    }
+
+    @Test
+    fun `voltage band follows the site's grid standard and rejects an invalid custom band`() {
+        val base = SiteConfig(sno = "S1", name = "S", sourceUrl = "x", apiOrigin = "https://h")
+        assertEquals(216.0 to 254.4, base.voltageBand.let { it.low to it.high })
+        assertEquals("IEC 207–253 V", base.copy(gridStandard = GridStandard.IEC).voltageBand.label)
+        assertEquals(220.0 to 250.0, base.copy(gridStandard = GridStandard.CUSTOM, customGridLow = 220.0, customGridHigh = 250.0).voltageBand.let { it.low to it.high })
+        assertEquals("TNEB", base.copy(gridStandard = GridStandard.CUSTOM, customGridLow = 260.0, customGridHigh = 250.0).voltageBand.name)
+    }
+
+    @Test
     fun `alerts only on transitions into and out of problems`() {
         assertEquals(Alert.Problem(SiteStatus.GridOutage), AlertPolicy.decide(SiteStatus.Generating, SiteStatus.GridOutage))
         assertNull(AlertPolicy.decide(SiteStatus.GridOutage, SiteStatus.GridOutage))

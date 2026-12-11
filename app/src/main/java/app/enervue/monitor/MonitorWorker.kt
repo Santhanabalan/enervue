@@ -54,7 +54,7 @@ class MonitorWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val c = (applicationContext as EnerVueApp).container
         val solar = SolarSite.of(site, prefs)
         val live = c.telemetry.live(site)
-        val status = SiteHealth.statusOf(live, solar)
+        val status = SiteHealth.statusOf(live, solar, staleMs = prefs.silentAlertMinutes * 60_000L)
         val key = "status_${site.sno}"
         val previous = memory.getString(key, null)?.let { runCatching { SiteStatus.valueOf(it) }.getOrNull() }
         memory.edit().putString(key, status.name).apply()
@@ -91,14 +91,15 @@ class MonitorWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         /** Keeps the periodic check scheduled only while at least one notification type is wanted. */
         fun sync(context: Context, prefs: UserPrefs, hasSites: Boolean) {
             val wm = WorkManager.getInstance(context)
-            if (!hasSites || (!prefs.alertsEnabled && !prefs.dailySummaryEnabled)) {
+            if (!hasSites || prefs.checkIntervalMinutes <= 0 || (!prefs.alertsEnabled && !prefs.dailySummaryEnabled)) {
                 wm.cancelUniqueWork(WORK_NAME)
                 return
             }
-            val request = PeriodicWorkRequestBuilder<MonitorWorker>(15, TimeUnit.MINUTES)
+            val request = PeriodicWorkRequestBuilder<MonitorWorker>(prefs.checkIntervalMinutes.coerceAtLeast(15).toLong(), TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            wm.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+            // UPDATE keeps the schedule but applies a changed interval.
+            wm.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
         }
 
         /** Runs one check right away, e.g. after notifications are switched on or permission is granted. */

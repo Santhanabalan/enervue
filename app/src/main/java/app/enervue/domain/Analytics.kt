@@ -146,10 +146,6 @@ data class Impact(val savings: Double, val co2Kg: Double, val trees: Double)
 data class Trend(val slope: Double, val intercept: Double)
 
 object Analytics {
-    // TNERC Standards of Performance reg. 14 (2013 amendment): 240 V single phase, +6% / -10%.
-    const val GRID_V_LOW = 216.0
-    const val GRID_V_HIGH = 254.4
-    const val GRID_V_BAND_LABEL = "TNEB 216–254.4 V"
     const val GRID_HZ_LOW = 49.5
     const val GRID_HZ_HIGH = 50.5
     private const val PRODUCING_W = 20.0
@@ -261,12 +257,12 @@ object Analytics {
         return Heatmap(byDay.keys.toList(), slotMinutes, cells)
     }
 
-    fun gridQuality(samples: List<Sample>): GridQuality {
+    fun gridQuality(samples: List<Sample>, band: VoltageBand = GridStandard.TNEB.band!!): GridQuality {
         val v = samples.mapNotNull { it.gv }.filter { it > 50 }
         val f = samples.mapNotNull { it.gHz }.filter { it > 40 }
         return GridQuality(
             voltage = Stats.of(v.asSequence()),
-            voltageInBandPct = if (v.isEmpty()) null else v.count { it in GRID_V_LOW..GRID_V_HIGH } * 100.0 / v.size,
+            voltageInBandPct = if (v.isEmpty()) null else v.count { it in band } * 100.0 / v.size,
             frequency = Stats.of(f.asSequence()),
             frequencyInBandPct = if (f.isEmpty()) null else f.count { it in GRID_HZ_LOW..GRID_HZ_HIGH } * 100.0 / f.size,
         )

@@ -1,6 +1,10 @@
 package app.enervue.ui.overview
 
 import androidx.compose.animation.AnimatedVisibility
+import kotlinx.coroutines.launch
+import app.enervue.ui.appContainer
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.rounded.Close
 import app.enervue.ui.components.ProgressLine
 import app.enervue.domain.Insights
 import app.enervue.domain.IncidentType
@@ -96,6 +100,8 @@ import kotlin.math.min
 @Composable
 fun OverviewScreen(vm: OverviewViewModel, sites: List<SiteConfig>, onSwitchSite: (String) -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val c = appContainer()
+    val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(vm) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.autoRefresh() } }
 
@@ -106,7 +112,9 @@ fun OverviewScreen(vm: OverviewViewModel, sites: List<SiteConfig>, onSwitchSite:
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item(key = "header") { Header(ui, sites, onSwitchSite) }
-            item(key = "alerts") { AlertCard(ui) }
+            item(key = "alerts") {
+                AlertCard(ui) { keys -> scope.launch { c.siteStore.updatePrefs { it.copy(dismissedAlerts = keys) } } }
+            }
             item(key = "hero") { Hero(ui) }
             item(key = "today") { TodayCard(ui) }
             item(key = "chart") { TodayChart(ui) }
@@ -269,21 +277,26 @@ private fun FlowLine(active: Boolean, intensity: Float, color: Color, modifier: 
 }
 
 @Composable
-private fun AlertCard(ui: OverviewUi) {
+private fun AlertCard(ui: OverviewUi, onDismiss: (Set<String>) -> Unit) {
     val e = EnerVueTheme.energy
     val zone = ui.site.zone
     val s = ui.live?.sample
     val alerts = buildList {
         when (ui.status) {
-            SiteStatus.GridOutage -> add(e.critical to "Grid outage now. The inverter has disconnected until supply returns.")
-            SiteStatus.Fault -> add(e.warning to "Inverter fault: ${s?.faults?.filter { it != "pvuv" }?.joinToString(", ") { Faults.labels.getValue(it) }}")
-            SiteStatus.Offline -> add(e.critical to "Logger silent since ${ui.live?.let { Fmt.time(it.lastSeenAt, zone) } ?: "–"} (${ui.live?.let { Fmt.ago(it.lastSeenAt) } ?: ""}).")
+            SiteStatus.GridOutage -> add(Triple("outage", e.critical, "Grid outage now. The inverter has disconnected until supply returns."))
+            SiteStatus.Fault -> add(Triple("fault", e.warning, "Inverter fault: ${s?.faults?.filter { it != "pvuv" }?.joinToString(", ") { Faults.labels.getValue(it) }}"))
+            SiteStatus.Offline -> add(Triple("offline", e.critical, "Logger silent since ${ui.live?.let { Fmt.time(it.lastSeenAt, zone) } ?: "–"} (${ui.live?.let { Fmt.ago(it.lastSeenAt) } ?: ""})."))
             else -> Unit
         }
         val gv = s?.gv
         if (gv != null && ui.status in setOf(SiteStatus.Generating, SiteStatus.Online)) {
-            if (gv > Analytics.GRID_V_HIGH) add(e.warning to "Grid at ${Fmt.num(gv)} V, above TNEB's ${Fmt.num(Analytics.GRID_V_HIGH)} V limit.")
-            if (gv in 50.0..Analytics.GRID_V_LOW) add(e.warning to "Grid at ${Fmt.num(gv)} V, below TNEB's ${Fmt.num(Analytics.GRID_V_LOW, 0)} V limit.")
+            val band = ui.site.voltageBand
+            if (gv > band.high) add(Triple("volt-high", e.warning, "Grid at ${Fmt.num(gv)} V, above the ${band.name} limit of ${Fmt.num(band.high)} V."))
+            if (gv in 50.0..band.low) add(Triple("volt-low", e.warning, "Grid at ${Fmt.num(gv)} V, below the ${band.name} limit of ${Fmt.num(band.low)} V."))
+        }
+        val temp = s?.temp
+        if (temp != null && temp >= ui.site.tempLimitC && ui.status != SiteStatus.Sleeping) {
+            add(Triple("temp", e.warning, "Inverter at ${Fmt.num(temp)} °C, above the ${Fmt.num(ui.site.tempLimitC, 0)} °C limit set for this site."))
         }
         val incidents = ui.todayIncidents
         if (incidents.isNotEmpty()) {
@@ -294,18 +307,26 @@ private fun AlertCard(ui: OverviewUi) {
                 trips.takeIf { it > 0 }?.let { "$it fault trip${if (it > 1) "s" else ""}" },
             )
             val lost = incidents.sumOf { it.lostKwh }
-            add(e.info to "${parts.joinToString(" and ")} today, ${Fmt.duration(incidents.sumOf { it.durationMin })} offline" + if (lost > 0.05) ", ≈ ${Fmt.num(lost)} kWh lost." else ".")
+            add(Triple("incidents-${incidents.size}", e.info, "${parts.joinToString(" and ")} today, ${Fmt.duration(incidents.sumOf { it.durationMin })} offline" + if (lost > 0.05) ", ≈ ${Fmt.num(lost)} kWh lost." else "."))
         }
     }
-    AnimatedVisibility(alerts.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-        val tone = alerts.firstOrNull()?.first ?: e.info
+    val keys = alerts.map { "${ui.today}:${it.first}" }.toSet()
+    val dismissible = ui.prefs.alertCardDismissible
+    val hidden = dismissible && keys.isNotEmpty() && ui.prefs.dismissedAlerts.containsAll(keys)
+    AnimatedVisibility(alerts.isNotEmpty() && !hidden, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+        val tone = alerts.firstOrNull()?.second ?: e.info
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = tone.copy(alpha = 0.12f)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                alerts.forEach { (color, text) ->
-                    Row(verticalAlignment = Alignment.Top) {
-                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
-                        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 10.dp))
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    alerts.forEach { (_, color, text) ->
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+                            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 10.dp))
+                        }
                     }
+                }
+                if (dismissible) {
+                    IconButton(onClick = { onDismiss(keys) }) { Icon(Icons.Rounded.Close, contentDescription = "Dismiss alerts") }
                 }
             }
         }

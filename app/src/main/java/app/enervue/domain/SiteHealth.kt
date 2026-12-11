@@ -3,13 +3,13 @@ package app.enervue.domain
 enum class SiteStatus { Loading, Generating, Online, Sleeping, Offline, GridOutage, Fault }
 
 object SiteHealth {
-    /** A logger that has not reported for this long is considered silent. */
+    /** Default time without a packet before a logger counts as silent. */
     const val STALE_MS = 45 * 60_000L
 
-    fun statusOf(live: LiveReading, solar: SolarSite, now: Long = System.currentTimeMillis()): SiteStatus {
+    fun statusOf(live: LiveReading, solar: SolarSite, now: Long = System.currentTimeMillis(), staleMs: Long = STALE_MS): SiteStatus {
         val s = live.sample
         val daylight = solar.lat == null || SolarModel.isDaylight(now, solar, 5.0)
-        val stale = now - live.lastSeenAt > STALE_MS
+        val stale = now - live.lastSeenAt > staleMs
         return when {
             stale && daylight -> SiteStatus.Offline
             stale -> SiteStatus.Sleeping

@@ -39,6 +39,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import app.enervue.domain.GridStandard
+import androidx.compose.ui.draw.alpha
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -145,6 +150,15 @@ fun SettingsScreen(appState: AppState, onAddSite: () -> Unit, onAllSitesRemoved:
             }
         }
 
+        item(key = "overview") {
+            SectionCard(title = "Overview") {
+                SwitchRow(
+                    "Dismissible alert card",
+                    if (prefs.alertCardDismissible) "Tap ✕ to hide alerts. The card returns when a new kind of alert appears or the next day starts." else "The alert card stays on Overview while any alert is active.",
+                    prefs.alertCardDismissible,
+                ) { on -> scope.launch { c.siteStore.updatePrefs { it.copy(alertCardDismissible = on, dismissedAlerts = emptySet()) } } }
+            }
+        }
         item(key = "notifications") { NotificationSettings(appState) }
 
         item(key = "storage") {
@@ -284,6 +298,13 @@ private fun EditSiteSheet(site: SiteConfig, onDismiss: () -> Unit, onSave: (Site
     var ac by remember { mutableStateOf(site.acKw?.toString().orEmpty()) }
     var lat by remember { mutableStateOf(site.lat?.toString().orEmpty()) }
     var lon by remember { mutableStateOf(site.lon?.toString().orEmpty()) }
+    var standard by remember { mutableStateOf(site.gridStandard) }
+    var gridLow by remember { mutableStateOf((site.customGridLow ?: site.voltageBand.low).toString()) }
+    var gridHigh by remember { mutableStateOf((site.customGridHigh ?: site.voltageBand.high).toString()) }
+    var tempLimit by remember { mutableStateOf(site.tempLimitC.toString()) }
+    val customLow = gridLow.toDoubleOrNull()
+    val customHigh = gridHigh.toDoubleOrNull()
+    val customValid = customLow != null && customHigh != null && customLow < customHigh
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         Column(Modifier.padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Edit ${site.name}", style = MaterialTheme.typography.titleLarge)
@@ -296,6 +317,24 @@ private fun EditSiteSheet(site: SiteConfig, onDismiss: () -> Unit, onSave: (Site
                 DecimalField(lat, { lat = it }, "Latitude", Modifier.weight(1f))
                 DecimalField(lon, { lon = it }, "Longitude", Modifier.weight(1f))
             }
+            Text("Grid voltage standard", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
+            Choice(GridStandard.entries, standard, { it.title }) { standard = it }
+            if (standard == GridStandard.CUSTOM) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DecimalField(gridLow, { gridLow = it }, "Lowest (V)", Modifier.weight(1f))
+                    DecimalField(gridHigh, { gridHigh = it }, "Highest (V)", Modifier.weight(1f))
+                }
+            }
+            Text(
+                when {
+                    standard != GridStandard.CUSTOM -> standard.band!!.let { "${it.label} · ${it.basis}" }
+                    customValid -> "Custom ${Fmt.num(customLow, 1)}–${Fmt.num(customHigh, 1)} V"
+                    else -> "Enter a lowest value below the highest; until then TNEB limits apply."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (standard == GridStandard.CUSTOM && !customValid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            DecimalField(tempLimit, { tempLimit = it }, "Inverter temperature limit (°C)", Modifier.fillMaxWidth())
             Button(
                 onClick = {
                     onSave(
@@ -305,6 +344,10 @@ private fun EditSiteSheet(site: SiteConfig, onDismiss: () -> Unit, onSave: (Site
                             acKw = ac.toDoubleOrNull()?.takeIf { it > 0 },
                             lat = lat.toDoubleOrNull()?.takeIf { it in -90.0..90.0 },
                             lon = lon.toDoubleOrNull()?.takeIf { it in -180.0..180.0 },
+                            gridStandard = standard,
+                            customGridLow = if (standard == GridStandard.CUSTOM && customValid) customLow else site.customGridLow,
+                            customGridHigh = if (standard == GridStandard.CUSTOM && customValid) customHigh else site.customGridHigh,
+                            tempLimitC = tempLimit.toDoubleOrNull()?.takeIf { it in 30.0..120.0 } ?: site.tempLimitC,
                         ),
                     )
                 },
@@ -344,28 +387,47 @@ private fun NotificationSettings(appState: AppState) {
     fun ensurePermission() {
         if (!granted && Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
+    val running = p.checkIntervalMinutes > 0
     SectionCard(title = "Notifications") {
-        SwitchRow("Outage & fault alerts", "Grid outages, inverter faults and loggers that go silent in daylight", p.alertsEnabled) { on ->
+        Text("Background checks", style = MaterialTheme.typography.bodyLarge)
+        Text(
+            if (running) "EnerVue checks your sites every ${Fmt.duration(p.checkIntervalMinutes)} while the app is closed." else "Off: no background checks, alerts or daily summary.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+        Choice(listOf(0, 15, 30, 60), p.checkIntervalMinutes, { if (it == 0) "Off" else Fmt.duration(it) }) { m ->
+            scope.launch {
+                c.siteStore.updatePrefs { it.copy(checkIntervalMinutes = m) }
+                if (m > 0 && granted && (p.alertsEnabled || p.dailySummaryEnabled)) MonitorWorker.checkNow(context)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        SwitchRow("Outage & fault alerts", "Grid outages, inverter faults and loggers that go silent in daylight", p.alertsEnabled, enabled = running) { on ->
             if (on) ensurePermission()
             scope.launch {
                 c.siteStore.updatePrefs { it.copy(alertsEnabled = on) }
                 if (on && granted) MonitorWorker.checkNow(context)
             }
         }
-        SwitchRow("Daily summary", "Today's generation and savings after sunset", p.dailySummaryEnabled) { on ->
+        Text(
+            "Treat the logger as silent after",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (running && p.alertsEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 6.dp),
+        )
+        Choice(listOf(30, 45, 60, 120), p.silentAlertMinutes, { Fmt.duration(it) }, enabled = running && p.alertsEnabled) { m ->
+            scope.launch { c.siteStore.updatePrefs { it.copy(silentAlertMinutes = m) } }
+        }
+        Spacer(Modifier.height(8.dp))
+        SwitchRow("Daily summary", "Today's generation and savings after sunset", p.dailySummaryEnabled, enabled = running) { on ->
             if (on) ensurePermission()
             scope.launch {
                 c.siteStore.updatePrefs { it.copy(dailySummaryEnabled = on) }
                 if (on && granted) MonitorWorker.checkNow(context)
             }
         }
-        Text(
-            "EnerVue checks your sites about every 15 minutes in the background.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        if (!granted && (p.alertsEnabled || p.dailySummaryEnabled)) {
+        if (running && !granted && (p.alertsEnabled || p.dailySummaryEnabled)) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Notifications are blocked for EnerVue.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
                 TextButton(onClick = {
@@ -382,12 +444,32 @@ private fun NotificationSettings(appState: AppState) {
 }
 
 @Composable
-private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun SwitchRow(title: String, subtitle: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!checked) }.padding(vertical = 8.dp).alpha(if (enabled) 1f else 0.45f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    }
+}
+
+/** A row of mutually exclusive options. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, enabled: Boolean = true, onSelect: (T) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        options.forEachIndexed { i, o ->
+            SegmentedButton(
+                selected = o == selected,
+                onClick = { onSelect(o) },
+                shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                enabled = enabled,
+                icon = {},
+            ) { Text(label(o), maxLines = 1) }
+        }
     }
 }
