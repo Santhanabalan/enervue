@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -185,9 +187,9 @@ private fun RangeKpis(ui: HistoryUi) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         tiles.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { k ->
-                    MetricTile(k.label, if (e == null) "…" else k.value, k.unit, Modifier.weight(1f), caption = k.caption, progress = k.progress?.toFloat(), accent = EnerVueTheme.energy.solar)
+                    MetricTile(k.label, if (e == null) "…" else k.value, k.unit, Modifier.weight(1f).fillMaxHeight(), caption = k.caption, progress = k.progress?.toFloat(), accent = EnerVueTheme.energy.solar)
                 }
             }
         }

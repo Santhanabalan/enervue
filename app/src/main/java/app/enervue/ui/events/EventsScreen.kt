@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -86,13 +88,13 @@ fun EventsScreen(vm: HistoryViewModel) {
         item(key = "summary") {
             val p = ui.prefs
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MetricTile("Grid outages", s.outages.toString(), "", Modifier.weight(1f), caption = "utility supply lost")
-                    MetricTile("Fault trips", s.faultTrips.toString(), "", Modifier.weight(1f), caption = "inverter protection")
+                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MetricTile("Grid outages", s.outages.toString(), "", Modifier.weight(1f).fillMaxHeight(), caption = "utility supply lost")
+                    MetricTile("Fault trips", s.faultTrips.toString(), "", Modifier.weight(1f).fillMaxHeight(), caption = "inverter protection")
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MetricTile("Offline", Fmt.num(s.offlineMinutes / 60.0, 1), "h", Modifier.weight(1f), caption = "in daylight")
-                    MetricTile("Energy lost", Fmt.num(s.lostKwh, 1), "kWh", Modifier.weight(1f), caption = "≈ ${Fmt.money(s.lostKwh * p.tariffPerKwh, p.currency)}")
+                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MetricTile("Offline", Fmt.num(s.offlineMinutes / 60.0, 1), "h", Modifier.weight(1f).fillMaxHeight(), caption = "in daylight")
+                    MetricTile("Energy lost", Fmt.num(s.lostKwh, 1), "kWh", Modifier.weight(1f).fillMaxHeight(), caption = "≈ ${Fmt.money(s.lostKwh * p.tariffPerKwh, p.currency)}")
                 }
             }
         }
