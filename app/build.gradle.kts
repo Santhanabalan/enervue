@@ -5,6 +5,14 @@ plugins {
     alias(libs.plugins.baselineprofile)
 }
 
+// Release CI passes the tag-derived version; local builds use a dev marker.
+val appVersionName = providers.gradleProperty("enervue.versionName").getOrElse("0.0.0-dev")
+val appVersionCode = providers.gradleProperty("enervue.versionCode").map(String::toInt).getOrElse(1)
+
+// Release signing comes from the environment (see .github/workflows/release.yml); without it,
+// release builds fall back to the debug key so they can still be installed locally.
+val releaseKeystore = providers.environmentVariable("ENERVUE_KEYSTORE_PATH").orNull
+
 android {
     namespace = "app.enervue"
     compileSdk {
@@ -15,8 +23,19 @@ android {
         applicationId = "app.enervue"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
+    }
+
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = providers.environmentVariable("ENERVUE_KEYSTORE_PASSWORD").get()
+                keyAlias = providers.environmentVariable("ENERVUE_KEY_ALIAS").get()
+                keyPassword = providers.environmentVariable("ENERVUE_KEY_PASSWORD").get()
+            }
+        }
     }
 
     buildTypes {
@@ -24,8 +43,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Debug-signed so the optimised build can be installed for performance checks; replace for Play releases.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
