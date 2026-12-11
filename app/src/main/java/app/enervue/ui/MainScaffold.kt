@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
@@ -40,6 +41,7 @@ import app.enervue.data.AppState
 import app.enervue.ui.events.EventsScreen
 import app.enervue.ui.history.AnalyticsScreen
 import app.enervue.ui.history.HistoryViewModel
+import app.enervue.ui.live.LiveScreen
 import app.enervue.ui.overview.OverviewScreen
 import app.enervue.ui.overview.OverviewViewModel
 import app.enervue.ui.settings.SettingsScreen
@@ -50,6 +52,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object OverviewTab
 @Serializable data object AnalyticsTab
 @Serializable data object EventsTab
+@Serializable data object LiveTab
 @Serializable data object SettingsTab
 
 private data class Tab(val route: Any, val type: KClass<*>, val label: String, val icon: ImageVector)
@@ -58,6 +61,7 @@ private val tabs = listOf(
     Tab(OverviewTab, OverviewTab::class, "Overview", Icons.Rounded.WbSunny),
     Tab(AnalyticsTab, AnalyticsTab::class, "Analytics", Icons.Rounded.BarChart),
     Tab(EventsTab, EventsTab::class, "Events", Icons.Rounded.NotificationsActive),
+    Tab(LiveTab, LiveTab::class, "Live", Icons.Rounded.Sensors),
     Tab(SettingsTab, SettingsTab::class, "Settings", Icons.Rounded.Settings),
 )
 
@@ -69,6 +73,8 @@ fun MainScaffold(appState: AppState, onAddSite: () -> Unit, onAllSitesRemoved: (
     val c = appContainer()
     val scope = rememberCoroutineScope()
     // Scoped to the main destination so Analytics and Events share one range and one download.
+    // Overview and Live share one live feed and refresh loop.
+    val overviewVm = viewModel(key = "overview-${site.sno}") { OverviewViewModel(c, site, appState.prefs) }
     val historyVm = viewModel(key = "history-${site.sno}") { HistoryViewModel(c, site, appState.prefs) }
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -112,12 +118,10 @@ fun MainScaffold(appState: AppState, onAddSite: () -> Unit, onAllSitesRemoved: (
             enterTransition = { fadeIn(tween(220, delayMillis = 60)) },
             exitTransition = { fadeOut(tween(120)) },
         ) {
-            composable<OverviewTab> {
-                val vm = viewModel(key = "overview-${site.sno}") { OverviewViewModel(c, site, appState.prefs) }
-                OverviewScreen(vm, appState.sites) { sno -> scope.launch { c.siteStore.setActive(sno) } }
-            }
+            composable<OverviewTab> { OverviewScreen(overviewVm, appState.sites) { sno -> scope.launch { c.siteStore.setActive(sno) } } }
             composable<AnalyticsTab> { AnalyticsScreen(historyVm) }
             composable<EventsTab> { EventsScreen(historyVm) }
+            composable<LiveTab> { LiveScreen(overviewVm) }
             composable<SettingsTab> { SettingsScreen(appState, onAddSite, onAllSitesRemoved) }
         }
     }

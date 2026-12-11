@@ -102,7 +102,6 @@ fun OverviewScreen(vm: OverviewViewModel, sites: List<SiteConfig>, onSwitchSite:
             item(key = "hero") { Hero(ui) }
             item(key = "kpis") { Kpis(ui) }
             item(key = "intraday") { Intraday(ui, vm::selectDate) }
-            item(key = "live") { LiveDetails(ui) }
             item(key = "footer") {
                 Text(
                     "Expected values use a clear-sky model for the site location. Treat them as an upper bound.",
@@ -391,41 +390,4 @@ fun MiniStat(label: String, value: String, modifier: Modifier = Modifier) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-}
-
-@Composable
-private fun LiveDetails(ui: OverviewUi) {
-    val s = ui.live?.sample ?: return
-    val e = EnerVueTheme.energy
-    SectionCard(title = "Live readings") {
-        DetailGroup("PV / DC", listOf("PV voltage" to "${Fmt.num(s.pvv)} V", "PV current" to "${Fmt.num(s.pvi, 2)} A", "PV power" to Fmt.powerText(s.pvPower), "DC bus" to "${Fmt.num(s.dcv)} V"))
-        DetailGroup("AC / Grid", listOf("Inverter voltage" to "${Fmt.num(s.iv)} V", "Grid voltage" to "${Fmt.num(s.gv)} V", "Current" to "${Fmt.num(s.ii, 2)} A", "Frequency" to "${Fmt.num(s.gHz, 2)} Hz", "Export" to Fmt.powerText(s.acPower)))
-        val faults = s.faults.map { Faults.labels.getValue(it) }
-        DetailGroup(
-            "Status",
-            listOf(
-                "Inverter relay" to if (s.inverterRelay) "Closed" else "Open",
-                "Grid relay" to if (s.gridRelay) "Closed" else "Open",
-                "System" to if (s.systemOn) "On" else "Off",
-                "Temperature" to "${Fmt.num(s.temp)} °C",
-                "Faults" to faults.ifEmpty { listOf("None") }.joinToString(", "),
-            ),
-            highlight = { k, _ -> if (k == "Faults" && faults.isNotEmpty()) e.warning else null },
-        )
-        if (s.extra.isNotEmpty()) {
-            DetailGroup("Other channels", s.extra.entries.sortedBy { it.key }.map { it.key to Fmt.num(it.value, 2) })
-        }
-    }
-}
-
-@Composable
-private fun DetailGroup(title: String, rows: List<Pair<String, String>>, highlight: (String, String) -> Color? = { _, _ -> null }) {
-    Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, color = EnerVueTheme.energy.solar, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
-    rows.forEach { (k, v) ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-            Text(k, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            Text(v, style = MaterialTheme.typography.bodyMedium, color = highlight(k, v) ?: MaterialTheme.colorScheme.onSurface)
-        }
-    }
-    Spacer(Modifier.height(6.dp))
 }
