@@ -1,6 +1,13 @@
 package app.enervue.ui.overview
 
 import androidx.compose.animation.AnimatedVisibility
+import app.enervue.ui.components.ProgressLine
+import app.enervue.domain.Insights
+import app.enervue.domain.IncidentType
+import androidx.compose.material3.Surface
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
@@ -99,17 +106,12 @@ fun OverviewScreen(vm: OverviewViewModel, sites: List<SiteConfig>, onSwitchSite:
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item(key = "header") { Header(ui, sites, onSwitchSite) }
+            item(key = "alerts") { AlertCard(ui) }
             item(key = "hero") { Hero(ui) }
-            item(key = "kpis") { Kpis(ui) }
-            item(key = "intraday") { Intraday(ui, vm::selectDate) }
-            item(key = "footer") {
-                Text(
-                    "Expected values use a clear-sky model for the site location. Treat them as an upper bound.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-                )
-            }
+            item(key = "today") { TodayCard(ui) }
+            item(key = "chart") { TodayChart(ui) }
+            item(key = "month") { MonthCard(ui) }
+            item(key = "lifetime") { LifetimeCard(ui) }
         }
     }
 }
@@ -177,7 +179,9 @@ private fun Hero(ui: OverviewUi) {
     val sample = ui.live?.sample
     val sleeping = ui.status == SiteStatus.Sleeping || ui.status == SiteStatus.Offline
     val ac = if (sleeping) 0.0 else sample?.acPower ?: 0.0
-    val ratedW = (ui.site.acKw ?: ui.site.dcKw ?: 5.0) * 1000
+    // Measure against the array size: a 3.3 kWp array on a 5 kW inverter could never fill an inverter-scaled gauge.
+    val capacityKw = ui.site.dcKw ?: ui.site.acKw ?: 5.0
+    val ratedW = capacityKw * 1000
     val fraction by animateFloatAsState((ac / ratedW).toFloat(), spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessVeryLow), label = "gauge")
     val shown by animateFloatAsState(ac.toFloat(), spring(stiffness = Spring.StiffnessVeryLow), label = "value")
 
@@ -193,7 +197,7 @@ private fun Hero(ui: OverviewUi) {
                 Text(v, style = NumberStyle.copy(fontSize = 48.sp))
                 Text(unit, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    "${Fmt.num(fraction * 100.0, 0)}% of ${Fmt.num(ratedW / 1000, 1)} kW",
+                    "${Fmt.num(ac / ratedW * 100, 0)}% of ${Fmt.num(capacityKw, 1)} ${if (ui.site.dcKw != null) "kWp" else "kW"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -208,14 +212,16 @@ private fun Hero(ui: OverviewUi) {
 private fun EnergyFlow(ui: OverviewUi, acW: Double) {
     val e = EnerVueTheme.energy
     val s = ui.live?.sample
-    val ratedW = (ui.site.acKw ?: 5.0) * 1000
+    val ratedW = (ui.site.dcKw ?: ui.site.acKw ?: 5.0) * 1000
     val active = acW > 20
+    val pv = if (active) s?.pvPower else 0.0
+    val efficiency = if (active && pv != null && pv > 100) "${Fmt.num(acW / pv * 100, 0)}%" else "–"
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        FlowNode(Icons.Rounded.WbSunny, e.solar, Fmt.powerText(if (active) s?.pvPower else 0.0), "PV ${Fmt.num(s?.pvv, 0)} V")
+        FlowNode(Icons.Rounded.WbSunny, e.solar, Fmt.powerText(pv), "Solar")
         FlowLine(active, (acW / ratedW).toFloat(), e.solar, Modifier.weight(1f))
-        FlowNode(Icons.Rounded.Bolt, e.ac, "${Fmt.num(s?.temp, 1)} °C", "Inverter")
+        FlowNode(Icons.Rounded.Bolt, e.ac, efficiency, "Inverter")
         FlowLine(active, (acW / ratedW).toFloat(), e.ac, Modifier.weight(1f))
-        FlowNode(Icons.Rounded.Home, e.grid, Fmt.powerText(acW), "Grid ${Fmt.num(s?.gv, 0)} V")
+        FlowNode(Icons.Rounded.Home, e.grid, Fmt.powerText(acW), "To grid")
     }
 }
 
@@ -263,38 +269,43 @@ private fun FlowLine(active: Boolean, intensity: Float, color: Color, modifier: 
 }
 
 @Composable
-private fun Kpis(ui: OverviewUi) {
+private fun AlertCard(ui: OverviewUi) {
     val e = EnerVueTheme.energy
-    val g = ui.gen
-    val p = ui.prefs
-    val todayExpected = SolarModel.expectedKwh(ui.today, ui.solar)
-    val lifetime = g?.totalKwh ?: ui.live?.sample?.lifetimeKwh
-    val impact = Analytics.impact(lifetime ?: 0.0, p)
-    val kwp = ui.site.capacityKw
-    val tiles = listOf(
-        Triple("Today", Fmt.num(g?.todayKwh), "kWh") to Pair(
-            todayExpected?.let { "${Fmt.num(g?.todayKwh?.div(it)?.times(100), 0)}% of clear-sky ${Fmt.num(it)} kWh" } ?: "",
-            todayExpected?.let { (g?.todayKwh ?: 0.0) / it },
-        ),
-        Triple("Yield today", Fmt.num(kwp?.let { g?.todayKwh?.div(it) }, 2), "kWh/kWp") to Pair("Good day in India: 4–5", null),
-        Triple("This month", Fmt.num(g?.monthKwh, 0), "kWh") to Pair("≈ ${Fmt.money(g?.monthKwh?.times(p.tariffPerKwh), p.currency)} saved", null),
-        Triple("Lifetime", Fmt.num(lifetime, 0), "kWh") to Pair(ui.firstDate?.let { "since ${Fmt.day(it)}" } ?: "", null),
-        Triple("Savings", Fmt.money(impact.savings, p.currency), "") to Pair("at ${p.currency}${Fmt.num(p.tariffPerKwh)}/kWh", null),
-        Triple("CO₂ avoided", Fmt.num(impact.co2Kg, 0), "kg") to Pair("≈ ${Fmt.num(impact.trees, 1)} tree-years", null),
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        tiles.chunked(2).forEach { row ->
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { (t, extra) ->
-                    MetricTile(
-                        label = t.first,
-                        value = if (g == null) "…" else t.second,
-                        unit = t.third,
-                        caption = extra.first.ifEmpty { null },
-                        progress = extra.second?.toFloat(),
-                        accent = e.solar,
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                    )
+    val zone = ui.site.zone
+    val s = ui.live?.sample
+    val alerts = buildList {
+        when (ui.status) {
+            SiteStatus.GridOutage -> add(e.critical to "Grid outage now. The inverter has disconnected until supply returns.")
+            SiteStatus.Fault -> add(e.warning to "Inverter fault: ${s?.faults?.filter { it != "pvuv" }?.joinToString(", ") { Faults.labels.getValue(it) }}")
+            SiteStatus.Offline -> add(e.critical to "Logger silent since ${ui.live?.let { Fmt.time(it.lastSeenAt, zone) } ?: "–"} (${ui.live?.let { Fmt.ago(it.lastSeenAt) } ?: ""}).")
+            else -> Unit
+        }
+        val gv = s?.gv
+        if (gv != null && ui.status in setOf(SiteStatus.Generating, SiteStatus.Online)) {
+            if (gv > Analytics.GRID_V_HIGH) add(e.warning to "Grid at ${Fmt.num(gv)} V, above TNEB's ${Fmt.num(Analytics.GRID_V_HIGH)} V limit.")
+            if (gv in 50.0..Analytics.GRID_V_LOW) add(e.warning to "Grid at ${Fmt.num(gv)} V, below TNEB's ${Fmt.num(Analytics.GRID_V_LOW, 0)} V limit.")
+        }
+        val incidents = ui.todayIncidents
+        if (incidents.isNotEmpty()) {
+            val outages = incidents.count { it.type == IncidentType.GridOutage }
+            val trips = incidents.count { it.type == IncidentType.FaultTrip }
+            val parts = listOfNotNull(
+                outages.takeIf { it > 0 }?.let { "$it grid outage${if (it > 1) "s" else ""}" },
+                trips.takeIf { it > 0 }?.let { "$it fault trip${if (it > 1) "s" else ""}" },
+            )
+            val lost = incidents.sumOf { it.lostKwh }
+            add(e.info to "${parts.joinToString(" and ")} today, ${Fmt.duration(incidents.sumOf { it.durationMin })} offline" + if (lost > 0.05) ", ≈ ${Fmt.num(lost)} kWh lost." else ".")
+        }
+    }
+    AnimatedVisibility(alerts.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+        val tone = alerts.firstOrNull()?.first ?: e.info
+        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = tone.copy(alpha = 0.12f)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                alerts.forEach { (color, text) ->
+                    Row(verticalAlignment = Alignment.Top) {
+                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+                        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 10.dp))
+                    }
                 }
             }
         }
@@ -302,33 +313,117 @@ private fun Kpis(ui: OverviewUi) {
 }
 
 @Composable
-private fun Intraday(ui: OverviewUi, onDate: (java.time.LocalDate) -> Unit) {
+private fun TodayCard(ui: OverviewUi) {
     val e = EnerVueTheme.energy
     val zone = ui.site.zone
-    SectionCard(
-        title = if (ui.isToday) "Today" else Fmt.dayLong(ui.date),
-        action = {
-            IconButton(onClick = { onDate(ui.date.minusDays(1)) }, enabled = ui.firstDate == null || ui.date.isAfter(ui.firstDate)) {
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous day")
+    val today = ui.gen?.todayKwh
+    val expected = SolarModel.expectedKwh(ui.today, ui.solar)
+    val yesterday = ui.dailyKwh[ui.today.minusDays(1)]
+    val week = (1L..7L).mapNotNull { ui.dailyKwh[ui.today.minusDays(it)] }.takeIf { it.isNotEmpty() }?.average()
+    val now = System.currentTimeMillis()
+    val sunset = Insights.sunset(ui.today, ui.solar)
+    val remaining = if (sunset != null && now < sunset) Insights.remainingToday(now, ui.today, ui.solar, today) else null
+    fun change(v: Double?) = v?.let { "${if (it >= 0) "+" else "−"}${Fmt.num(kotlin.math.abs(it), 0)}%" } ?: "–"
+
+    SectionCard(title = "Today") {
+        if (ui.gen == null) {
+            SkeletonBlock(Modifier.fillMaxWidth().height(120.dp)); return@SectionCard
+        }
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(Fmt.num(today), style = NumberStyle.copy(fontSize = 40.sp))
+            Text(" kWh", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+            Spacer(Modifier.weight(1f))
+            if (expected != null && today != null) {
+                Text(
+                    "${Fmt.num(today / expected * 100, 0)}% of clear-sky ${Fmt.num(expected)} kWh",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
             }
-            TextButton(onClick = { onDate(ui.today) }, enabled = !ui.isToday, modifier = Modifier.alpha(if (ui.isToday) 0f else 1f)) { Text("Today") }
-            IconButton(onClick = { onDate(ui.date.plusDays(1)) }, enabled = !ui.isToday) {
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next day")
-            }
-        },
-    ) {
+        }
+        if (expected != null && today != null) ProgressLine((today / expected).toFloat().coerceIn(0f, 1f), e.solar, Modifier.padding(top = 6.dp))
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MiniStat("vs yesterday", change(Insights.change(today, yesterday)), Modifier.weight(1f))
+            MiniStat("vs 7-day avg", change(Insights.change(today, week)), Modifier.weight(1f))
+            MiniStat("Yield kWh/kWp", ui.site.capacityKw?.let { Fmt.num(today?.div(it), 2) } ?: "–", Modifier.weight(1f))
+        }
+        if (sunset != null) {
+            Text(
+                when {
+                    remaining != null -> "≈ ${Fmt.num(remaining)} kWh more expected before sunset at ${Fmt.time(sunset, zone)}"
+                    now < sunset -> "Sunset at ${Fmt.time(sunset, zone)}"
+                    else -> "Sun set at ${Fmt.time(sunset, zone)}"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TodayChart(ui: OverviewUi) {
+    SectionCard(title = "Power today") {
         if (ui.loading && ui.day.isEmpty()) {
             SkeletonBlock(Modifier.fillMaxWidth().height(220.dp))
+        } else if (ui.day.isEmpty()) {
+            Text("No telemetry yet today.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            DayPowerChart(ui.day, ui.curve, zone)
+            DayPowerChart(ui.day, ui.curve, ui.site.zone)
         }
-        ui.summary?.let { s ->
-            Spacer(Modifier.height(12.dp))
-            DayStats(s, ui.dayKwh, zone)
+    }
+}
+
+@Composable
+private fun MonthCard(ui: OverviewUi) {
+    val p = ui.prefs
+    val month = ui.gen?.monthKwh
+    val finished = ui.dailyKwh.filterKeys { it.year == ui.today.year && it.month == ui.today.month && it.isBefore(ui.today) }.values
+    val now = System.currentTimeMillis()
+    val remaining = Insights.sunset(ui.today, ui.solar)?.takeIf { now < it }?.let { Insights.remainingToday(now, ui.today, ui.solar, ui.gen?.todayKwh) }
+    val projection = Insights.monthProjection(ui.today, month, ui.dailyKwh, remaining)
+    SectionCard(title = "This month") {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(Fmt.num(month, 0), style = NumberStyle.copy(fontSize = 32.sp))
+            Text(" kWh", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+            Spacer(Modifier.weight(1f))
+            Text(
+                "≈ ${Fmt.money(month?.times(p.tariffPerKwh), p.currency)} saved",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
         }
-        if (!ui.loading && ui.day.isEmpty()) {
-            Text("No telemetry for this day.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MiniStat("Daily average", if (finished.isEmpty()) "–" else Fmt.kwh(finished.average()), Modifier.weight(1f))
+            MiniStat("Month-end estimate", projection?.let { "≈ ${Fmt.num(it, 0)} kWh" } ?: "–", Modifier.weight(1f))
+            MiniStat("Est. savings", Fmt.money(projection?.times(p.tariffPerKwh), p.currency), Modifier.weight(1f))
         }
+    }
+}
+
+@Composable
+private fun LifetimeCard(ui: OverviewUi) {
+    val lifetime = ui.gen?.totalKwh ?: ui.live?.sample?.lifetimeKwh
+    val impact = Analytics.impact(lifetime ?: 0.0, ui.prefs)
+    SectionCard(title = "Lifetime", action = {
+        ui.firstDate?.let { Text("since ${Fmt.day(it)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MiniStat("Energy", Fmt.kwh(lifetime, 0), Modifier.weight(1f))
+            MiniStat("Saved", Fmt.money(impact.savings, ui.prefs.currency), Modifier.weight(1f))
+            MiniStat("CO₂ avoided", "${Fmt.num(impact.co2Kg, 0)} kg", Modifier.weight(1f))
+        }
+        Text(
+            "≈ ${Fmt.num(impact.trees, 1)} tree-years of CO₂ at ${ui.prefs.currency}${Fmt.num(ui.prefs.tariffPerKwh)}/kWh",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 10.dp),
+        )
     }
 }
 

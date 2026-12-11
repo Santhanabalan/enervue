@@ -53,6 +53,12 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.enervue.domain.Analytics
+import app.enervue.ui.overview.DayStats
+import app.enervue.ui.overview.DayPowerChart
+import app.enervue.domain.SolarSite
+import app.enervue.domain.SolarModel
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import app.enervue.domain.SiteConfig
 import app.enervue.ui.components.BarChart
 import app.enervue.ui.components.BarDatum
@@ -157,7 +163,8 @@ fun AnalyticsScreen(vm: HistoryViewModel) {
         }
         item(key = "range") { RangeBar(ui, vm) }
         item(key = "kpis") { RangeKpis(ui) }
-        item(key = "daily") { DailyChart(ui) }
+        item(key = "daily") { DailyChart(ui, vm::selectDay) }
+        item(key = "day") { DayView(ui, vm) }
         item(key = "year") { YearChart(ui, vm) }
         sampleSections(ui)
     }
@@ -175,15 +182,15 @@ private fun RangeKpis(ui: HistoryUi) {
         add(KpiSpec("Avg per day", Fmt.num(avg, 1), "kWh", ui.site.capacityKw?.let { kw -> "${Fmt.num(avg?.div(kw), 2)} kWh/kWp" }))
         add(KpiSpec("Best day", Fmt.num(e?.best?.second, 0), "kWh", e?.best?.first?.let(Fmt::day)))
         add(KpiSpec("Worst day", Fmt.num(e?.worst?.second, 0), "kWh", e?.worst?.first?.let(Fmt::day)))
-        add(KpiSpec("Capacity factor", Fmt.num(e?.cuf, 1), "%", "CUF over ${Fmt.num(e?.cufDays, 1)} days"))
         val idx = e?.expectedTotal?.takeIf { it > 0 }?.let { e.total / it * 100 }
         add(KpiSpec("Clear-sky index", Fmt.num(idx, 0), "%", e?.expectedTotal?.let { "of ${Fmt.num(it, 0)} kWh potential" }, idx?.div(100)))
-        add(KpiSpec("Peak output", Fmt.power(s?.peak?.peakW).first, Fmt.power(s?.peak?.peakW).second, s?.peak?.peakAt?.let { Fmt.dayTime(it, ui.site.zone) }))
+        add(KpiSpec("Logger uptime", Fmt.num(s?.uptimePct, 0), "%", "packets vs expected", s?.uptimePct?.div(100)))
+        add(KpiSpec("Capacity factor", Fmt.num(e?.cuf, 1), "%", "CUF over ${Fmt.num(e?.cufDays, 1)} days"))
         add(KpiSpec("DC→AC", Fmt.num(s?.avgEfficiency, 1), "%", "average inverter efficiency"))
+        add(KpiSpec("Peak output", Fmt.power(s?.peak?.peakW).first, Fmt.power(s?.peak?.peakW).second, s?.peak?.peakAt?.let { Fmt.dayTime(it, ui.site.zone) }))
+        add(KpiSpec("Savings", Fmt.money(impact.savings, p.currency), "", "${Fmt.num(impact.co2Kg, 0)} kg CO₂ avoided"))
         add(KpiSpec("Grid outages", s?.outages?.toString() ?: "…", "", s?.let { "${Fmt.duration(it.offlineMinutes)} offline in daylight" }))
         add(KpiSpec("Energy lost", Fmt.num(s?.lostKwh, 1), "kWh", s?.let { "≈ ${Fmt.money(it.lostKwh * p.tariffPerKwh, p.currency)}" }))
-        add(KpiSpec("Savings", Fmt.money(impact.savings, p.currency), "", "${Fmt.num(impact.co2Kg, 0)} kg CO₂ avoided"))
-        add(KpiSpec("Logger uptime", Fmt.num(s?.uptimePct, 0), "%", "packets vs expected", s?.uptimePct?.div(100)))
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         tiles.chunked(2).forEach { row ->
@@ -199,7 +206,7 @@ private fun RangeKpis(ui: HistoryUi) {
 private data class KpiSpec(val label: String, val value: String, val unit: String, val caption: String?, val progress: Double? = null)
 
 @Composable
-private fun DailyChart(ui: HistoryUi) {
+private fun DailyChart(ui: HistoryUi, onDay: (LocalDate) -> Unit) {
     val en = EnerVueTheme.energy
     val e = ui.energy
     SectionCard(title = "Daily generation") {
@@ -222,16 +229,51 @@ private fun DailyChart(ui: HistoryUi) {
             trend = e.trend?.let { it.slope.toFloat() to it.intercept.toFloat() },
             trendColor = en.grid,
             valueLabel = { "${Fmt.num(it.toDouble(), 1)} kWh" },
+            highlighted = ui.selectedDay?.let { e.days.indexOf(it) } ?: -1,
+            onBarTap = { i -> e.days.getOrNull(i)?.let(onDay) },
         )
         Spacer(Modifier.height(8.dp))
         Legend(listOf("Actual" to en.solar, "< 50% of clear-sky" to en.critical, "Clear-sky" to en.expected, "Trend" to en.grid))
         e.trend?.let {
             Text(
-                "Trend ${if (it.slope >= 0) "+" else ""}${Fmt.num(it.slope, 2)} kWh/day. Red bars point to cloudy days or outages.",
+                "Trend ${if (it.slope >= 0) "+" else ""}${Fmt.num(it.slope, 2)} kWh/day. Red bars point to cloudy days or outages. Tap a bar to see that day below.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun DayView(ui: HistoryUi, vm: HistoryViewModel) {
+    val day = ui.selectedDay ?: return
+    val zone = ui.site.zone
+    val samples = remember(ui.samples, day) { vm.samples().filter { Analytics.dateOf(it.t, zone) == day } }
+    val curve = remember(day, ui.site, ui.prefs) { SolarSite.of(ui.site, ui.prefs).let { if (it.canModel) SolarModel.curve(day, it, 10) else emptyList() } }
+    val kwh = ui.energy?.let { e -> e.kwh.getOrNull(e.days.indexOf(day)) }
+    val summary = ui.samples?.summaries?.get(day)
+    SectionCard(
+        title = Fmt.dayLong(day),
+        action = {
+            IconButton(onClick = { vm.selectDay(day.minusDays(1)) }, enabled = day.isAfter(ui.from)) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous day")
+            }
+            IconButton(onClick = { vm.selectDay(day.plusDays(1)) }, enabled = day.isBefore(ui.to)) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next day")
+            }
+        },
+    ) {
+        when {
+            ui.samples == null -> SkeletonBlock(Modifier.fillMaxWidth().height(220.dp))
+            samples.isEmpty() -> Text("No telemetry for this day.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else -> {
+                DayPowerChart(samples, curve, zone)
+                summary?.let {
+                    Spacer(Modifier.height(12.dp))
+                    DayStats(it, kwh, zone)
+                }
+            }
         }
     }
 }

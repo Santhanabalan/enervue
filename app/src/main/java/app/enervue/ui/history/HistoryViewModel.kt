@@ -86,6 +86,8 @@ data class HistoryUi(
     val samples: SampleResult? = null,
     val year: MonthlyEnergy? = null,
     val yearExpected: List<Double?> = emptyList(),
+    /** Day shown in the day view; defaults to the last day of the range. */
+    val selectedDay: LocalDate? = null,
     val progress: Float? = null,
     val error: String? = null,
 )
@@ -130,6 +132,8 @@ class HistoryViewModel(private val c: AppContainer, site: SiteConfig, prefs: Use
         if (preset != RangePreset.Custom) load(preset)
     }
 
+    fun selectDay(day: LocalDate) = _ui.update { it.copy(selectedDay = day.coerceIn(it.from, it.to)) }
+
     fun selectCustom(from: LocalDate, to: LocalDate) = load(RangePreset.Custom, from, to)
 
     fun refresh() = load(_ui.value.preset, _ui.value.from, _ui.value.to, force = true)
@@ -161,7 +165,7 @@ class HistoryViewModel(private val c: AppContainer, site: SiteConfig, prefs: Use
         if (from.isAfter(to)) from = to.also { to = from }
 
         loadJob?.cancel()
-        _ui.update { it.copy(preset = preset, from = from, to = to, progress = 0f, error = null) }
+        _ui.update { it.copy(preset = preset, from = from, to = to, selectedDay = to, progress = 0f, error = null) }
         loadJob = viewModelScope.launch {
             val s = _ui.value
             val energy = withContext(Dispatchers.Default) { energyResult(s.site, s.prefs, from, to, emptyList()) }

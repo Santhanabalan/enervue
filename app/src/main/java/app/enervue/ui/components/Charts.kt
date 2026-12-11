@@ -277,6 +277,10 @@ fun BarChart(
     trendColor: Color = Color.Magenta,
     valueLabel: (Float) -> String = { Fmt.num(it.toDouble(), 1) },
     yLabel: (Float) -> String = { Fmt.num(it.toDouble(), 0) },
+    /** Bar drawn with an outline, e.g. the day shown in a detail view. */
+    highlighted: Int = -1,
+    /** Called when a bar is tapped without dragging. */
+    onBarTap: ((Int) -> Unit)? = null,
 ) {
     val measurer = rememberTextMeasurer()
     val grid = MaterialTheme.colorScheme.outlineVariant
@@ -299,7 +303,7 @@ fun BarChart(
         modifier
             .fillMaxWidth()
             .height(height)
-            .pointerInput(bars) {
+            .pointerInput(bars, onBarTap) {
                 val leftPad = 40.dp.toPx()
                 fun indexAt(x: Float): Int {
                     if (bars.isEmpty()) return -1
@@ -308,14 +312,18 @@ fun BarChart(
                 }
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    selected.intValue = indexAt(down.position.x)
+                    val tapped = indexAt(down.position.x)
+                    selected.intValue = tapped
+                    var dragged = false
                     do {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull() ?: break
                         if (abs(change.position.x - change.previousPosition.x) > abs(change.position.y - change.previousPosition.y)) change.consume()
+                        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) dragged = true
                         selected.intValue = indexAt(change.position.x)
                     } while (change.pressed)
                     selected.intValue = -1
+                    if (!dragged && tapped >= 0) onBarTap?.invoke(tapped)
                 }
             }
             .drawWithCache {
@@ -350,6 +358,16 @@ fun BarChart(
                         val x = area.left + slot * i + (slot - barW) / 2
                         val alpha = if (sel >= 0 && sel != i) 0.45f else 1f
                         drawRoundRect(b.color.copy(alpha = alpha), Offset(x, area.bottom - h), Size(barW, h), CornerRadius(min(barW / 2, 6.dp.toPx())))
+                        if (i == highlighted) {
+                            val pad = 2.5.dp.toPx()
+                            drawRoundRect(
+                                onTooltip,
+                                Offset(x - pad, area.bottom - h - pad),
+                                Size(barW + pad * 2, h + pad),
+                                CornerRadius(min(barW / 2, 6.dp.toPx()) + pad),
+                                style = Stroke(1.5.dp.toPx()),
+                            )
+                        }
                     }
                     overlayPath?.let {
                         drawPath(it, overlayColor, style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))))

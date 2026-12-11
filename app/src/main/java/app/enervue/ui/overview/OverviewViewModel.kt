@@ -8,8 +8,10 @@ import app.enervue.domain.Analytics
 import app.enervue.domain.DayClose
 import app.enervue.domain.DaySummary
 import app.enervue.domain.GenSummary
+import app.enervue.domain.Incident
 import app.enervue.domain.LiveReading
 import app.enervue.domain.Sample
+import app.enervue.domain.Severity
 import app.enervue.domain.SiteConfig
 import app.enervue.domain.SiteHealth
 import app.enervue.domain.SiteStatus
@@ -19,7 +21,6 @@ import app.enervue.domain.UserPrefs
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -37,29 +38,30 @@ data class OverviewUi(
     val live: LiveReading? = null,
     val gen: GenSummary? = null,
     val status: SiteStatus = SiteStatus.Loading,
-    val date: LocalDate,
     val today: LocalDate,
     val day: List<Sample> = emptyList(),
     val summary: DaySummary? = null,
     val curve: List<Pair<Int, Double>> = emptyList(),
     val dayKwh: Double? = null,
     val firstDate: LocalDate? = null,
+    /** Daily energy from the lifetime meter for finished days, used for comparisons and projections. */
+    val dailyKwh: Map<LocalDate, Double> = emptyMap(),
+    /** Outages and fault trips seen in today's telemetry. */
+    val todayIncidents: List<Incident> = emptyList(),
     val loading: Boolean = true,
     val refreshing: Boolean = false,
     val error: String? = null,
     val updatedAt: Long? = null,
 ) {
-    val isToday: Boolean get() = date == today
     val solar: SolarSite get() = SolarSite.of(site, prefs)
 }
 
 class OverviewViewModel(private val c: AppContainer, site: SiteConfig, prefs: UserPrefs) : ViewModel() {
     private val today = Instant.now().atZone(site.zone).toLocalDate()
-    private val _ui = MutableStateFlow(OverviewUi(site = site, prefs = prefs, date = today, today = today))
+    private val _ui = MutableStateFlow(OverviewUi(site = site, prefs = prefs, today = today))
     val ui: StateFlow<OverviewUi> = _ui.asStateFlow()
 
     private var closes: List<DayClose>? = null
-    private var dayJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -67,7 +69,7 @@ class OverviewViewModel(private val c: AppContainer, site: SiteConfig, prefs: Us
                 val updated = s.sites.firstOrNull { it.sno == site.sno } ?: return@collect
                 if (updated != _ui.value.site || s.prefs != _ui.value.prefs) {
                     _ui.update { it.copy(site = updated, prefs = s.prefs) }
-                    loadDay(_ui.value.date, force = false)
+                    loadDay(_ui.value.today, force = false)
                 }
             }
         }
@@ -83,24 +85,16 @@ class OverviewViewModel(private val c: AppContainer, site: SiteConfig, prefs: Us
 
     fun refreshNow() = viewModelScope.launch { refresh(manual = true) }
 
-    fun selectDate(date: LocalDate) {
-        val now = Instant.now().atZone(_ui.value.site.zone).toLocalDate()
-        val first = _ui.value.firstDate
-        val target = date.coerceAtMost(now).let { if (first != null && it.isBefore(first)) first else it }
-        if (target == _ui.value.date) return
-        _ui.update { it.copy(date = target, today = now) }
-        dayJob?.cancel()
-        dayJob = viewModelScope.launch { loadDay(target, force = false) }
-    }
-
     private suspend fun refresh(manual: Boolean) {
         val site = _ui.value.site
-        _ui.update { it.copy(refreshing = manual, today = Instant.now().atZone(site.zone).toLocalDate()) }
+        val now = Instant.now().atZone(site.zone).toLocalDate()
+        if (now != _ui.value.today) closes = null
+        _ui.update { it.copy(refreshing = manual, today = now) }
         runCatching {
             coroutineScope {
                 val live = async { c.telemetry.live(site) }
                 val gen = async { c.telemetry.gen(site) }
-                val day = async { if (_ui.value.isToday || manual) loadDay(_ui.value.date, force = manual) }
+                val day = async { loadDay(_ui.value.today, force = manual) }
                 val closesJob = async { ensureCloses(site) }
                 val l = live.await()
                 val g = gen.await()
@@ -118,8 +112,9 @@ class OverviewViewModel(private val c: AppContainer, site: SiteConfig, prefs: Us
         if (closes != null) return
         val today = Instant.now().atZone(site.zone).toLocalDate()
         closes = runCatching { c.telemetry.dayCloses(site, today.minusYears(2), today.plusDays(1)) }.getOrNull()
-        closes?.firstOrNull()?.let { first -> _ui.update { it.copy(firstDate = first.date) } }
-        if (!_ui.value.isToday) loadDay(_ui.value.date, force = false)
+        val list = closes ?: return
+        val daily = Analytics.dailyEnergyFromCloses(list).associate { it.date to it.kwh }
+        _ui.update { it.copy(firstDate = list.firstOrNull()?.date, dailyKwh = daily) }
     }
 
     private suspend fun loadDay(date: LocalDate, force: Boolean) {
@@ -135,19 +130,23 @@ class OverviewViewModel(private val c: AppContainer, site: SiteConfig, prefs: Us
             val curve = if (solar.canModel) SolarModel.curve(date, solar, 10) else emptyList()
             val prevClose = closes?.lastOrNull { it.date.isBefore(date) }?.lifetimeKwh
             val meter = Analytics.dailyEnergy(samples, site.zone, prevClose).lastOrNull()?.kwh
-            Triple(summary, curve, meter)
+            val incidents = Analytics.incidents(samples, solar).filter { it.severity == Severity.Warning }
+            Quad(summary, curve, meter, incidents)
         }
-        if (_ui.value.date != date) return
+        if (_ui.value.today != date) return
         _ui.update {
             it.copy(
                 day = samples,
-                summary = computed.first,
-                curve = computed.second,
-                dayKwh = if (it.isToday) it.gen?.todayKwh ?: computed.third else computed.third,
+                summary = computed.a,
+                curve = computed.b,
+                dayKwh = it.gen?.todayKwh ?: computed.c,
+                todayIncidents = computed.d,
                 loading = false,
             )
         }
     }
+
+    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
     companion object {
         private const val REFRESH_MS = 60_000L
