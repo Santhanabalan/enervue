@@ -363,7 +363,18 @@ object Analytics {
         return Impact(kwh * prefs.tariffPerKwh, co2, co2 / CO2_PER_TREE_YEAR)
     }
 
-    fun cuf(kwh: Double, kw: Double?, days: Int): Double? = if (kw == null || kw <= 0 || days <= 0) null else kwh / (kw * 24 * days) * 100
+    fun cuf(kwh: Double, kw: Double?, days: Double): Double? = if (kw == null || kw <= 0 || days <= 0) null else kwh / (kw * 24 * days) * 100
+
+    /**
+     * Days of the range that have actually elapsed, so CUF isn't understated by the unfinished current day or a
+     * commissioning day that started mid-morning: from the later of the range start and the first packet, to the
+     * earlier of the range end and now.
+     */
+    fun elapsedDays(from: LocalDate, to: LocalDate, zone: ZoneId, firstPacketAt: Long?, now: Long): Double {
+        val start = maxOf(from.atStartOfDay(zone).toInstant().toEpochMilli(), firstPacketAt ?: Long.MIN_VALUE)
+        val end = minOf(to.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), now)
+        return maxOf(0L, end - start) / 86_400_000.0
+    }
 
     fun trend(values: List<Double?>): Trend? {
         val pts = values.mapIndexedNotNull { i, v -> v?.let { i.toDouble() to it } }

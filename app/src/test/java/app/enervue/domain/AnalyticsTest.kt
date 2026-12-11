@@ -81,6 +81,19 @@ class AnalyticsTest {
     }
 
     @Test
+    fun `cuf counts only elapsed time, from the first packet to now`() {
+        val from = LocalDate.parse("2026-12-02")
+        val to = LocalDate.parse("2026-12-11")
+        val firstPacket = Instant.parse("2026-12-02T04:30:00Z").toEpochMilli() // 10:00 IST
+        val now = Instant.parse("2026-12-11T10:30:00Z").toEpochMilli() // 16:00 IST
+        val days = Analytics.elapsedDays(from, to, ist, firstPacket, now)
+        assertEquals(9.0 - 10.0 / 24 + 16.0 / 24, days, 1e-9)
+        assertEquals(10.0, Analytics.elapsedDays(from, to, ist, null, Instant.parse("2026-12-20T00:00:00Z").toEpochMilli()), 1e-9)
+        assertEquals(132.0 / (3.3 * 24 * 10) * 100, Analytics.cuf(132.0, 3.3, 10.0)!!, 1e-9)
+        assertNull(Analytics.cuf(132.0, 3.3, 0.0))
+    }
+
+    @Test
     fun `grid quality reports in-band share and ignores outage zeros`() {
         val q = Analytics.gridQuality(
             listOf(at("2026-12-10T05:00:00Z", gv = 240.0), at("2026-12-10T05:15:00Z", gv = 260.0), at("2026-12-10T05:30:00Z", gv = 0.0)),

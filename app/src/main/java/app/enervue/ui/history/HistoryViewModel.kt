@@ -46,6 +46,7 @@ data class EnergyResult(
     val worst: Pair<LocalDate, Double>?,
     val expectedTotal: Double?,
     val cuf: Double?,
+    val cufDays: Double,
     val trend: Trend?,
 )
 
@@ -208,6 +209,9 @@ class HistoryViewModel(private val c: AppContainer, site: SiteConfig, prefs: Use
         val generating = days.zip(kwh).mapNotNull { (d, v) -> if (v != null && v > 0) d to v else null }
         val now = Instant.now().atZone(site.zone).toLocalDate()
         val total = kwh.sumOf { it ?: 0.0 }
+        // The commissioning day only counts from its first packet.
+        val firstPacket = samples.firstOrNull()?.t?.takeIf { first != null && Analytics.dateOf(it, site.zone) == first }
+        val cufDays = if (days.isEmpty()) 0.0 else Analytics.elapsedDays(days.first(), days.last(), site.zone, firstPacket, System.currentTimeMillis())
         return EnergyResult(
             days = days,
             kwh = kwh,
@@ -217,7 +221,8 @@ class HistoryViewModel(private val c: AppContainer, site: SiteConfig, prefs: Use
             best = generating.maxByOrNull { it.second },
             worst = generating.filter { it.first != now }.minByOrNull { it.second },
             expectedTotal = if (solar.canModel) expected.sumOf { it ?: 0.0 } else null,
-            cuf = Analytics.cuf(total, site.capacityKw, days.size),
+            cuf = Analytics.cuf(total, site.capacityKw, cufDays),
+            cufDays = cufDays,
             trend = Analytics.trend(kwh),
         )
     }

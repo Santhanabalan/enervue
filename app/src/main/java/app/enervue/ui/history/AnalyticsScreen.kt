@@ -175,7 +175,7 @@ private fun RangeKpis(ui: HistoryUi) {
         add(KpiSpec("Avg per day", Fmt.num(avg, 1), "kWh", ui.site.capacityKw?.let { kw -> "${Fmt.num(avg?.div(kw), 2)} kWh/kWp" }))
         add(KpiSpec("Best day", Fmt.num(e?.best?.second, 0), "kWh", e?.best?.first?.let(Fmt::day)))
         add(KpiSpec("Worst day", Fmt.num(e?.worst?.second, 0), "kWh", e?.worst?.first?.let(Fmt::day)))
-        add(KpiSpec("Capacity factor", Fmt.num(e?.cuf, 1), "%", "CUF over ${e?.days?.size ?: 0} days"))
+        add(KpiSpec("Capacity factor", Fmt.num(e?.cuf, 1), "%", "CUF over ${Fmt.num(e?.cufDays, 1)} days"))
         val idx = e?.expectedTotal?.takeIf { it > 0 }?.let { e.total / it * 100 }
         add(KpiSpec("Clear-sky index", Fmt.num(idx, 0), "%", e?.expectedTotal?.let { "of ${Fmt.num(it, 0)} kWh potential" }, idx?.div(100)))
         add(KpiSpec("Peak output", Fmt.power(s?.peak?.peakW).first, Fmt.power(s?.peak?.peakW).second, s?.peak?.peakAt?.let { Fmt.dayTime(it, ui.site.zone) }))
