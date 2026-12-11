@@ -305,23 +305,6 @@ private fun Kpis(ui: OverviewUi) {
 private fun Intraday(ui: OverviewUi, onDate: (java.time.LocalDate) -> Unit) {
     val e = EnerVueTheme.energy
     val zone = ui.site.zone
-    val series = remember(ui.day, ui.curve) {
-        val xs = FloatArray(ui.day.size) { Analytics.minuteOfDay(ui.day[it].t, zone).toFloat() }
-        buildList {
-            add(LineSeries("PV", e.solar, xs, FloatArray(ui.day.size) { ui.day[it].pvPower?.toFloat() ?: Float.NaN }, fill = true))
-            add(LineSeries("AC", e.ac, xs, FloatArray(ui.day.size) { ui.day[it].acPower?.toFloat() ?: Float.NaN }))
-            if (ui.curve.isNotEmpty()) {
-                add(LineSeries("Clear-sky", e.expected, FloatArray(ui.curve.size) { ui.curve[it].first.toFloat() }, FloatArray(ui.curve.size) { ui.curve[it].second.toFloat() }, dashed = true, width = 1.5.dp))
-            }
-        }
-    }
-    val (xMin, xMax) = remember(ui.day, ui.curve) {
-        val daylight = ui.curve.filter { it.second > 0 }.map { it.first }
-        val sampleMins = ui.day.map { Analytics.minuteOfDay(it.t, zone) }
-        val lo = listOfNotNull(daylight.minOrNull(), sampleMins.minOrNull()).minOrNull() ?: 360
-        val hi = listOfNotNull(daylight.maxOrNull(), sampleMins.maxOrNull()).maxOrNull() ?: 1110
-        ((lo - 30) / 60 * 60).toFloat() to min(1440, (hi + 89) / 60 * 60).toFloat()
-    }
     SectionCard(
         title = if (ui.isToday) "Today" else Fmt.dayLong(ui.date),
         action = {
@@ -337,34 +320,11 @@ private fun Intraday(ui: OverviewUi, onDate: (java.time.LocalDate) -> Unit) {
         if (ui.loading && ui.day.isEmpty()) {
             SkeletonBlock(Modifier.fillMaxWidth().height(220.dp))
         } else {
-            LineChart(
-                series = series,
-                xMin = xMin,
-                xMax = xMax,
-                xTicks = (xMin.toInt()..xMax.toInt() step 180).map { it.toFloat() },
-                xLabel = { Fmt.minutes(it.toInt()) },
-                yLabel = { if (it >= 1000) "${Fmt.num(it / 1000.0, 1)}k" else Fmt.num(it.toDouble(), 0) },
-                valueLabel = { _, v -> Fmt.powerText(v.toDouble()) },
-            )
+            DayPowerChart(ui.day, ui.curve, zone)
         }
-        Spacer(Modifier.height(10.dp))
-        Legend(listOf("PV (DC)" to e.solar, "AC output" to e.ac) + if (ui.curve.isNotEmpty()) listOf("Clear-sky" to e.expected) else emptyList())
         ui.summary?.let { s ->
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MiniStat("Energy", Fmt.kwh(ui.dayKwh ?: s.integratedKwh), Modifier.weight(1f))
-                MiniStat("Peak", "${Fmt.powerText(s.peakW)} · ${Fmt.time(s.peakAt, zone)}", Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MiniStat("Generating", "${Fmt.time(s.firstGenAt, zone)}–${Fmt.time(s.lastGenAt, zone)}", Modifier.weight(1f))
-                MiniStat("vs clear-sky", s.expectedKwh?.let { "${Fmt.num((ui.dayKwh ?: s.integratedKwh) / it * 100, 0)}%" } ?: "–", Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MiniStat("Max temp", "${Fmt.num(s.temp.max)} °C", Modifier.weight(1f))
-                MiniStat("DC→AC", "${Fmt.num(s.efficiencyPct)}%", Modifier.weight(1f))
-            }
+            DayStats(s, ui.dayKwh, zone)
         }
         if (!ui.loading && ui.day.isEmpty()) {
             Text("No telemetry for this day.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
