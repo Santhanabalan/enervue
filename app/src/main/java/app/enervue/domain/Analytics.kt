@@ -146,8 +146,10 @@ data class Impact(val savings: Double, val co2Kg: Double, val trees: Double)
 data class Trend(val slope: Double, val intercept: Double)
 
 object Analytics {
-    const val GRID_V_LOW = 207.0
-    const val GRID_V_HIGH = 253.0
+    // TNERC Standards of Performance reg. 14 (2013 amendment): 240 V single phase, +6% / -10%.
+    const val GRID_V_LOW = 216.0
+    const val GRID_V_HIGH = 254.4
+    const val GRID_V_BAND_LABEL = "TNEB 216–254.4 V"
     const val GRID_HZ_LOW = 49.5
     const val GRID_HZ_HIGH = 50.5
     private const val PRODUCING_W = 20.0

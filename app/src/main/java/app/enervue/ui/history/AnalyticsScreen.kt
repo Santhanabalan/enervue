@@ -330,7 +330,7 @@ private fun GridCard(ui: HistoryUi) {
             ui,
             listOf(
                 LineSeries("Grid", en.ac, s.gridSeries.first, s.gridSeries.second, width = 1.2.dp),
-                LineSeries("Upper limit", en.critical, floatArrayOf(0f, s.gridSeries.first.lastOrNull() ?: 1f), floatArrayOf(Analytics.GRID_V_HIGH.toFloat(), Analytics.GRID_V_HIGH.toFloat()), dashed = true, width = 1.dp),
+                LineSeries("TNEB limit", en.critical, floatArrayOf(0f, s.gridSeries.first.lastOrNull() ?: 1f), floatArrayOf(Analytics.GRID_V_HIGH.toFloat(), Analytics.GRID_V_HIGH.toFloat()), dashed = true, width = 1.dp),
             ),
             unit = "V",
             yMin = 200f,
@@ -340,7 +340,7 @@ private fun GridCard(ui: HistoryUi) {
         val g = s.grid
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             MiniStat("Voltage", "${Fmt.num(g.voltage.min, 0)}–${Fmt.num(g.voltage.max, 0)} V", Modifier.weight(1f))
-            MiniStat("In 207–253 V", "${Fmt.num(g.voltageInBandPct, 0)}%", Modifier.weight(1f))
+            MiniStat("In ${Analytics.GRID_V_BAND_LABEL}", "${Fmt.num(g.voltageInBandPct, 0)}%", Modifier.weight(1f))
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -349,7 +349,7 @@ private fun GridCard(ui: HistoryUi) {
         }
         if ((g.voltageInBandPct ?: 100.0) < 90) {
             Text(
-                "Grid voltage often exceeds the 253 V limit. Persistent over-voltage makes inverters trip and lose energy; consider raising it with your utility.",
+                "Grid voltage often exceeds TNEB's ${Fmt.num(Analytics.GRID_V_HIGH)} V limit (240 V +6%). Persistent over-voltage makes inverters trip and lose energy; you can raise a voltage complaint with TNEB.",
                 style = MaterialTheme.typography.bodySmall,
                 color = en.warning,
                 modifier = Modifier.padding(top = 8.dp),
