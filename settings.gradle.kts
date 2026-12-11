@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "EnerVue"
 include(":app")
+include(":baselineprofile")
