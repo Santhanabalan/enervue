@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="128" height="128" role="img" aria-label="EnerVue logo">
+  <rect width="108" height="108" rx="24" fill="#101A30"/>
+  <circle cx="54" cy="54" r="22" fill="#FFB300"/>
+  <path d="M54,22L54,26M54,82L54,86M22,54L26,54M82,54L86,54M31.4,31.4L34.2,34.2M73.8,73.8L76.6,76.6M31.4,76.6L34.2,73.8M73.8,34.2L76.6,31.4"
+        stroke="#FFB300" stroke-width="4" stroke-linecap="round"/>
+  <path d="M57,38L45,57L53,57L50,70L63,50L55,50Z" fill="#101A30"/>
+</svg>
